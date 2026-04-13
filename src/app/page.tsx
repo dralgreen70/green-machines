@@ -14,6 +14,7 @@ export default async function Home() {
 
   const mady = swimmers.find((s) => s.firstName === "Madyson");
   const lilly = swimmers.find((s) => s.firstName === "Lilly");
+  const sydney = swimmers.find((s) => s.firstName === "Sydney");
 
   return (
     <main className="min-h-screen">
@@ -26,7 +27,7 @@ export default async function Home() {
         <h2 className="text-3xl font-extrabold text-gray-900 text-center mb-8">
           Meet the Swimmers
         </h2>
-        <div className="grid md:grid-cols-2 gap-8">
+        <div className="grid md:grid-cols-3 gap-8">
           <SwimmerCard
             name="Mady"
             age={13}
@@ -40,6 +41,13 @@ export default async function Home() {
             team="Rockwall Aquatic Center of Excellence"
             bio="Lilly is a versatile swimmer with a natural gift for backstroke and breaststroke. Her smooth technique and relentless work ethic make her a standout in every race. She brings energy and determination to every practice and meet."
             accent="border-cyan-500"
+          />
+          <SwimmerCard
+            name="Sydney"
+            age={14}
+            team="Rockwall Aquatic Center of Excellence"
+            bio="Sydney is a powerhouse in the pool with a competitive fire that drives her to excel across multiple events. Her dedication to training and natural athleticism make her a force to be reckoned with at every meet."
+            accent="border-purple-500"
           />
         </div>
       </section>
@@ -58,6 +66,11 @@ export default async function Home() {
           {lilly && (
             <div className="bg-gray-50 rounded-2xl p-6 md:p-8 border border-gray-100">
               <TimesDisplay swimmerId={lilly.id} swimmerName="Lilly" />
+            </div>
+          )}
+          {sydney && (
+            <div className="bg-gray-50 rounded-2xl p-6 md:p-8 border border-gray-100">
+              <TimesDisplay swimmerId={sydney.id} swimmerName="Sydney" />
             </div>
           )}
         </div>
