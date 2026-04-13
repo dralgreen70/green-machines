@@ -12,7 +12,7 @@ export default async function Home() {
     orderBy: { firstName: "asc" },
   });
 
-  const mady = swimmers.find((s) => s.firstName === "Mady");
+  const mady = swimmers.find((s) => s.firstName === "Madyson");
   const lilly = swimmers.find((s) => s.firstName === "Lilly");
 
   return (

@@ -328,6 +328,7 @@ export async function scrapeWithPage(
     .locator("#competitionYearId")
     .inputValue();
 
+  let consecutiveEmpty = 0;
   for (const year of availableYears) {
     try {
       if (year.value !== currentYearValue) {
@@ -342,6 +343,7 @@ export async function scrapeWithPage(
             `  [${year.value}] Unchanged (${rowCount} times), skipping`
           );
           options?.onYearScraped?.(year.value, rowCount);
+          consecutiveEmpty = 0;
           continue;
         }
       }
@@ -356,8 +358,13 @@ export async function scrapeWithPage(
       options?.onYearScraped?.(year.value, yearTimes.length);
 
       if (yearTimes.length === 0) {
-        console.log(`  [${year.value}] No times found, stopping year search`);
-        break;
+        consecutiveEmpty++;
+        if (consecutiveEmpty >= 3) {
+          console.log(`  [${year.value}] 3 consecutive empty years, stopping`);
+          break;
+        }
+      } else {
+        consecutiveEmpty = 0;
       }
     } catch (err) {
       console.error(

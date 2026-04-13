@@ -142,7 +142,7 @@ async function syncExistingSwimmers() {
           page,
           swimmer.firstName,
           swimmer.lastName,
-          "Rockwall",
+          swimmer.firstName === "Madyson" ? "Thunder Coast" : undefined,
           scrapeOptions
         );
 
