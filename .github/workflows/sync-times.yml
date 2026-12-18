@@ -32,6 +32,7 @@ jobs:
         run: npm ci
 
       - name: Validate Postgres DATABASE_URL
+        id: validate-database-url
         run: npm run db:check-url
 
       - name: Install Playwright browsers
@@ -45,4 +46,9 @@ jobs:
 
       - name: Report failure
         if: failure()
-        run: echo "::error::Swim times sync failed. Confirm the DATABASE_URL Actions secret is the Vercel Postgres URL (postgresql:// or postgres://)."
+        run: |
+          if [ "${{ steps.validate-database-url.outcome }}" = "failure" ]; then
+            echo "::error::Swim times sync failed while validating DATABASE_URL. Confirm the DATABASE_URL Actions secret is the Vercel Postgres URL (postgresql:// or postgres://)."
+          else
+            echo "::error::Swim times sync failed. See the logs of the failed step above for the cause."
+          fi
