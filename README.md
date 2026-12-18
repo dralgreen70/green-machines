@@ -20,6 +20,19 @@ You can start editing the page by modifying `app/page.tsx`. The page auto-update
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 
+## Database changes
+
+The production Postgres database was created with `prisma db push`, so it has no
+Prisma migration history and `prisma migrate deploy` will refuse to run against it.
+Apply files in `prisma/migrations/` by running their SQL directly, for example:
+
+```bash
+psql "$DATABASE_URL" -f prisma/migrations/20261218120000_race_studio_v2/migration.sql
+```
+
+That migration is idempotent (`IF NOT EXISTS`). Run it before the next weekly sync:
+the sync reads every `Swimmer` column and fails until the new columns exist.
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:

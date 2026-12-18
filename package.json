@@ -7,15 +7,13 @@
     "build": "npx prisma generate && next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --import tsx --test src/lib/race/*.test.ts",
-    "typecheck": "tsc --noEmit",
     "postinstall": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:seed": "tsx prisma/seed.ts",
     "db:reset": "prisma migrate reset",
     "db:check-url": "tsx scripts/check-database-url.ts",
     "sync": "tsx scripts/sync-times.ts",
-    "test": "tsx --test scripts/database-url.test.ts",
+    "test": "node --import tsx --test scripts/database-url.test.ts src/lib/race/*.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "prisma": {
