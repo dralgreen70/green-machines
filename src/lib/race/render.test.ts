@@ -46,7 +46,7 @@ describe("broadcast timeline", () => {
 });
 
 describe("highlight timeline", () => {
-  const opts = (walls: number[]) => ({ intro: 2, outro: 3, maxRaceSeconds: 22, highlight: { walls } });
+  const opts = (walls: number[]) => ({ intro: 2, outro: 3, maxRaceSeconds: 27, highlight: { walls } });
 
   it("plays a 50 close to real speed without cutting", () => {
     const t = buildTimeline(30, 29.8, 1, opts([14.5]));
@@ -61,7 +61,7 @@ describe("highlight timeline", () => {
     assert.ok(t.cut);
     assert.equal(t.cut.from, HIGHLIGHT_OPENING);
     assert.ok(Math.abs(t.cut.to - 54.6) < 1e-9, `cut to ${t.cut.to}`);
-    assert.ok(t.raceEndsAt - t.intro < 27, `race video ${t.raceEndsAt - t.intro}`);
+    assert.ok(t.raceEndsAt - t.intro < 32, `race video ${t.raceEndsAt - t.intro}`);
     // Race time is continuous on each side of the cut, and skipped moments map to the cut.
     assert.ok(Math.abs(t.raceTimeAt(t.cut.video - 1e-6) - HIGHLIGHT_OPENING) < 1e-3);
     assert.ok(Math.abs(t.raceTimeAt(t.cut.video + 0.5) - (t.cut.to + 0.5)) < 1e-9);

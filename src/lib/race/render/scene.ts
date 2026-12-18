@@ -1,4 +1,5 @@
 import type { CutLine, ProjectedSwimmer } from "../project";
+import { turnStyle } from "../events";
 import type { Course } from "../types";
 import { drawPoolBase, drawPoolSurface } from "./pool";
 import {
@@ -35,17 +36,43 @@ interface Placed {
 
 const MEDALS = ["#facc15", "#e2e8f0", "#f59e0b"];
 
-function place(swimmers: ProjectedSwimmer[], poolLength: number): Placed[] {
+/** How far a touching hand reaches in front of the body origin, in sprite units. */
+const TOUCH_REACH = 96;
+/** Where the resting swimmer's hands sit in front of the body origin, in sprite units. */
+const REST_REACH = 34;
+
+/**
+ * Place swimmers along the pool. A swimmer's distance is where their hand
+ * meets the wall at the touch, so near a touch wall the body eases back by
+ * the length of the reach and the fingertips never pass the wall.
+ * `unitsPerSprite` converts sprite units to pool units for this view.
+ */
+function place(swimmers: ProjectedSwimmer[], poolLength: number, unitsPerSprite: number): Placed[] {
   const realLanes = new Set(
     swimmers.filter((s) => !s.ghost).map((s) => s.laneIndex),
   );
+  const reach = TOUCH_REACH * unitsPerSprite;
+  const rest = Math.max(0.42, REST_REACH * unitsPerSprite);
+  const zone = reach + 1;
   return swimmers.map((swimmer) => {
     const pose = poseFor(swimmer.progress, poolLength);
     const shared = swimmer.ghost && realLanes.has(swimmer.laneIndex);
     const laneY = swimmer.laneIndex + 0.5 + (shared ? 0.24 : 0);
     let worldX = pose.worldX;
-    if (pose.mode === "finished")
-      worldX = pose.heading === 1 ? poolLength - 0.42 : 0.42;
+    const { progress } = swimmer;
+    if (pose.mode === "finished") {
+      // Glide in from the touch to resting against the wall.
+      const settle = Math.min(1, Math.max(0, (progress.elapsed - swimmer.finalTime) / 0.5));
+      const back = reach + (rest - reach) * (1 - Math.pow(1 - settle, 2));
+      worldX = pose.heading === 1 ? poolLength - back : back;
+    } else if (pose.mode !== "flip" && pose.mode !== "dive") {
+      const lengths = Math.max(1, Math.round(progress.totalDistance / Math.max(poolLength, 1)));
+      const touchWall = progress.lengthIndex >= lengths - 1 || turnStyle(pose.stroke) === "touch";
+      const remaining = poolLength - pose.along;
+      if (touchWall && remaining < zone) {
+        worldX -= pose.heading * reach * (1 - remaining / zone);
+      }
+    }
     const speed = Math.max(
       0.6,
       swimmer.progress.totalDistance / Math.max(1, swimmer.finalTime),
@@ -472,7 +499,7 @@ export function drawRaceScene(
     course: input.course,
     time: input.waterTime,
   };
-  const items = place(input.swimmers, input.poolLength);
+  const items = place(input.swimmers, input.poolLength, view.spriteScale / view.alongPx);
   const visible = items.filter((item) => view.visibleX(item.worldX, 3));
   const isUnder = (item: Placed) =>
     item.pose.mode === "underwater" || item.pose.mode === "flip";

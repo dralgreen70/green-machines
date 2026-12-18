@@ -44,7 +44,7 @@ export const MAX_RACE_VIDEO_SECONDS = 75;
 /** Highlight mode: never play faster than this; cut instead. */
 export const HIGHLIGHT_MAX_SPEED = 1.5;
 /** Highlight mode: race seconds of the start shown before a cut (dive and breakout). */
-export const HIGHLIGHT_OPENING = 4.5;
+export const HIGHLIGHT_OPENING = 9;
 
 export interface TimelineOptions {
   intro?: number;
