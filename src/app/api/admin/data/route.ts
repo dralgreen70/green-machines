@@ -8,11 +8,24 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const [swimmers, requests, lastTime] = await Promise.all([
-      prisma.swimmer.findMany({
+    const swimmers = await prisma.swimmer
+      .findMany({
         include: { _count: { select: { times: true } } },
         orderBy: { firstName: "asc" },
-      }),
+      })
+      .catch(() =>
+        prisma.swimmer.findMany({
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            usaSwimmingId: true,
+            _count: { select: { times: true } },
+          },
+          orderBy: { firstName: "asc" },
+        })
+      );
+    const [requests, lastTime] = await Promise.all([
       prisma.swimmerRequest.findMany({
         orderBy: { requestedAt: "desc" },
       }),

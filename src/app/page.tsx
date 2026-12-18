@@ -9,6 +9,7 @@ export const dynamic = "force-dynamic";
 
 export default async function Home() {
   const swimmers = await prisma.swimmer.findMany({
+    select: { id: true, firstName: true, lastName: true },
     orderBy: { firstName: "asc" },
   });
 

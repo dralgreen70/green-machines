@@ -18,7 +18,11 @@ export async function GET(request: NextRequest) {
           { lastName: { contains: name } },
         ],
       },
-      include: {
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        usaSwimmingId: true,
         times: {
           orderBy: { date: "desc" },
           include: {
