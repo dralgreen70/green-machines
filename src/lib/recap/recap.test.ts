@@ -97,8 +97,8 @@ describe("highlight reel", () => {
     }
     assert.equal(reel.summaryStart, reel.segments[2]!.end);
     assert.equal(reel.total, reel.summaryStart + SUMMARY_SECONDS);
-    // Each swim is short enough that a 4-swim reel stays under about a minute and a half.
-    for (const seg of reel.segments) assert.ok(seg.end - seg.start < 25, `segment ${seg.end - seg.start}s`);
+    // Each swim is short enough that a 3-swim reel stays under about a minute and a half.
+    for (const seg of reel.segments) assert.ok(seg.end - seg.start < 33, `segment ${seg.end - seg.start}s`);
   });
 
   it("labels drops, first swims, and slower swims", () => {

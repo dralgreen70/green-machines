@@ -231,7 +231,7 @@ export default function MeetRecapView({
   meet: MeetRecap;
   otherMeets: OtherMeet[];
 }) {
-  const reelPicks = useMemo(() => reelSwims(meet, 4), [meet]);
+  const reelPicks = useMemo(() => reelSwims(meet, 3), [meet]);
   const reelClip = useMemo<Clip>(() => {
     const reel = prepareReel(swimmer, meet, reelPicks);
     return {

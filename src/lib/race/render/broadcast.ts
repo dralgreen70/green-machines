@@ -36,6 +36,8 @@ export interface BroadcastOptions {
   intro?: number;
   outro?: number;
   maxRaceSeconds?: number;
+  /** Keep near real speed: show the start, then cut to the finish. */
+  highlight?: boolean;
 }
 
 export function prepareBroadcast(model: RaceModel, speed: number, options: BroadcastOptions = {}): Broadcast {
@@ -67,7 +69,12 @@ export function prepareBroadcast(model: RaceModel, speed: number, options: Broad
   return {
     model,
     entries,
-    timeline: buildTimeline(duration, finishes[0]?.time ?? null, speed, options),
+    timeline: buildTimeline(duration, finishes[0]?.time ?? null, speed, {
+      intro: options.intro,
+      outro: options.outro,
+      maxRaceSeconds: options.maxRaceSeconds,
+      highlight: options.highlight ? { walls: walls.map((w) => w.time) } : undefined,
+    }),
     solo: entries.length === 1,
     duration,
     poolLength,
@@ -177,6 +184,8 @@ export function drawBroadcastFrame(ctx: CanvasRenderingContext2D, b: Broadcast, 
     drawConfetti(ctx, b, v - timeline.raceEndsAt - 0.5);
   }
 
+  if (timeline.cut) drawCutMarker(ctx, b, v - timeline.cut.video);
+
   // Start flash.
   const sinceStart = v - timeline.intro;
   if (sinceStart >= 0 && sinceStart < 0.3) {
@@ -187,6 +196,42 @@ export function drawBroadcastFrame(ctx: CanvasRenderingContext2D, b: Broadcast, 
   if (b.model.watermark.enabled && b.model.watermark.text.trim()) {
     drawWatermark(ctx, b.model.watermark.text.trim());
   }
+  ctx.restore();
+}
+
+/** What's left after the cut, e.g. "FINAL 50". */
+export function cutLabel(b: Broadcast): string {
+  const cut = b.timeline.cut;
+  if (!cut) return "";
+  const wall = b.walls.find((w) => Math.abs(w.time - (cut.to + 0.4)) < 0.01);
+  const total = Math.max(1, ...b.entries.map((e) => e.clock.lengths)) * b.poolLength;
+  return wall ? `FINAL ${total - wall.distance}${unit(b)}` : "THE FINISH";
+}
+
+function drawCutMarker(ctx: CanvasRenderingContext2D, b: Broadcast, since: number): void {
+  // Dip to black across the jump.
+  const dip = 1 - clamp01(Math.abs(since) / 0.28);
+  if (dip > 0) {
+    ctx.fillStyle = `rgba(2,6,23,${dip * 0.95})`;
+    ctx.fillRect(0, 0, DESIGN_W, DESIGN_H);
+  }
+  if (since < 0 || since > 2.2) return;
+  const a = easeOut(since / 0.3) * (1 - clamp01((since - 1.8) / 0.4));
+  const label = cutLabel(b);
+  ctx.save();
+  ctx.globalAlpha = a;
+  ctx.font = `900 44px ${FONT}`;
+  setSpacing(ctx, 6);
+  const w = ctx.measureText(label).width + 80;
+  const x = DESIGN_W / 2 - w / 2;
+  const y = 330 + (1 - a) * 20;
+  ctx.fillStyle = "rgba(16,185,129,0.95)";
+  roundRect(ctx, x, y, w, 82, 41);
+  ctx.fill();
+  ctx.fillStyle = "#022c22";
+  ctx.textAlign = "center";
+  ctx.fillText(label, DESIGN_W / 2 + 3, y + 57);
+  setSpacing(ctx, 0);
   ctx.restore();
 }
 

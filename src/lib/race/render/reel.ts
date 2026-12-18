@@ -34,7 +34,7 @@ export const SUMMARY_SECONDS = 5;
 /** Each side of the dip to black between parts. */
 const FADE = 0.3;
 /** Race portion of each swim in the reel, before the slow-motion finish. */
-const REEL_RACE_SECONDS = 10;
+const REEL_RACE_SECONDS = 22;
 
 export interface ReelSegment {
   swim: RecapSwim;
@@ -74,6 +74,7 @@ export function prepareReel(
       intro: 2.1,
       outro: 3.1,
       maxRaceSeconds: REEL_RACE_SECONDS,
+      highlight: true,
     });
     const segment = { swim, broadcast, start: at, end: at + broadcast.timeline.total };
     at = segment.end;

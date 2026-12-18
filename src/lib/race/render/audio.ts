@@ -98,7 +98,10 @@ export async function renderSoundtrack(b: Broadcast, sampleRate = 48000): Promis
   };
 
   splash(timeline.videoTimeAt(DIVE_SECONDS), 0.5, 1.1);
-  for (const wall of b.walls.slice(0, -1)) splash(timeline.videoTimeAt(wall.time), 0.22, 0.5);
+  const skipped = (t: number) => timeline.cut != null && t > timeline.cut.from && t < timeline.cut.to;
+  for (const wall of b.walls.slice(0, -1)) {
+    if (!skipped(wall.time)) splash(timeline.videoTimeAt(wall.time), 0.22, 0.5);
+  }
   for (const finish of b.finishes) splash(timeline.videoTimeAt(finish.time), 0.3, 0.7);
 
   // Results chime: a bright major arpeggio.

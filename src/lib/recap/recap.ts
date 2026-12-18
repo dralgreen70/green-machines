@@ -246,7 +246,7 @@ export function raceModelFor(
 }
 
 /** Swims for the highlight reel: new bests (biggest drop first), then the rest. */
-export function reelSwims(meet: MeetRecap, max = 4): RecapSwim[] {
+export function reelSwims(meet: MeetRecap, max = 3): RecapSwim[] {
   const bests = meet.swims.filter((s) => s.isBest).sort((a, b) => (b.drop ?? 0) - (a.drop ?? 0));
   const rest = meet.swims.filter((s) => !s.isBest);
   return [...bests, ...rest].slice(0, max);
