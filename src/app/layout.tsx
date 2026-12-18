@@ -41,9 +41,9 @@ export default function RootLayout({
           <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3">
             <Link href="/" className="flex items-center gap-2" aria-label="LaneReel home">
               <LogoMark className="h-8 w-8" />
-              <Wordmark className="text-xl sm:text-2xl" />
+              <Wordmark className="hidden text-lg min-[350px]:inline min-[400px]:text-xl sm:text-2xl" />
             </Link>
-            <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1 text-sm font-semibold sm:gap-x-6">
+            <div className="flex items-center justify-end gap-x-3 text-sm font-semibold sm:gap-x-6">
               {NAV.map((item) => (
                 <Link key={item.href} href={item.href} className="text-slate-300 transition-colors hover:text-white">
                   {item.short ? (
@@ -56,6 +56,13 @@ export default function RootLayout({
                   )}
                 </Link>
               ))}
+              <Link
+                href="/account"
+                className="rounded-full border border-slate-700 px-2.5 py-1 text-slate-200 sm:px-3 transition-colors hover:border-emerald-400 hover:text-white"
+              >
+                <span className="sm:hidden">Me</span>
+                <span className="hidden sm:inline">My swimmers</span>
+              </Link>
             </div>
           </div>
         </nav>
@@ -74,6 +81,7 @@ export default function RootLayout({
               <Link href="/recap" className="hover:text-white">Recaps</Link>
               <Link href="/upload" className="hover:text-white">Add a meet</Link>
               <Link href="/swimmers" className="hover:text-white">Where it started: The Green Machines</Link>
+              <Link href="/account" className="hover:text-white">My swimmers</Link>
               <Link href="/admin" className="hover:text-white">Admin</Link>
             </div>
           </div>

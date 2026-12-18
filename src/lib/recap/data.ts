@@ -52,8 +52,11 @@ export async function loadSwimmerMeets(swimmerId: number): Promise<SwimmerMeets 
   };
 }
 
-export async function loadAllSwimmerMeets(): Promise<SwimmerMeets[]> {
+/** Meets for the given swimmers ("all" for every swimmer). */
+export async function loadAllSwimmerMeets(scope: number[] | "all" = "all"): Promise<SwimmerMeets[]> {
+  if (Array.isArray(scope) && scope.length === 0) return [];
   const swimmers = await prisma.swimmer.findMany({
+    where: scope === "all" ? {} : { id: { in: scope } },
     select: { id: true },
     orderBy: { firstName: "asc" },
   });

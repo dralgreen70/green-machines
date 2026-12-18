@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { cookies } from "next/headers";
+import { getViewer, swimmerScope } from "@/lib/auth/viewer";
 import { loadAllSwimmerMeets } from "@/lib/recap/data";
 import { meetDates } from "@/lib/recap/recap";
 
@@ -11,7 +13,9 @@ export const metadata: Metadata = {
 };
 
 export default async function RecapIndex() {
-  const swimmers = await loadAllSwimmerMeets();
+  const viewer = await getViewer(await cookies());
+  const signedIn = viewer.user != null || viewer.legacyAll;
+  const swimmers = signedIn ? await loadAllSwimmerMeets(await swimmerScope(viewer)) : [];
   return (
     <main className="min-h-screen bg-slate-950 text-slate-100">
       <section className="mx-auto max-w-5xl px-4 pb-6 pt-12">
@@ -22,8 +26,25 @@ export default async function RecapIndex() {
           races the old best.
         </p>
       </section>
-      {swimmers.length === 0 ? (
-        <p className="mx-auto max-w-5xl px-4 text-slate-400">No meets yet. Times show up here after the next sync.</p>
+      {!signedIn ? (
+        <div className="mx-auto max-w-5xl px-4 pb-16">
+          <div className="rounded-3xl border border-slate-800 bg-slate-900/60 p-6">
+            <p className="text-lg font-bold">Recaps are private to each family.</p>
+            <p className="mt-1 text-slate-300">
+              Sign in to see your swimmers&apos; meets. A recap someone shared with you opens from its link.
+            </p>
+            <Link
+              href="/signin?next=/recap"
+              className="mt-4 inline-block rounded-full bg-emerald-400 px-5 py-2.5 font-black text-emerald-950 hover:bg-emerald-300"
+            >
+              Sign in
+            </Link>
+          </div>
+        </div>
+      ) : swimmers.length === 0 ? (
+        <p className="mx-auto max-w-5xl px-4 pb-16 text-slate-400">
+          No meets yet. <Link href="/account" className="font-bold text-emerald-300 underline">Add your swimmer</Link>, then add a meet.
+        </p>
       ) : (
         <div className="mx-auto max-w-5xl space-y-10 px-4 pb-16">
           {swimmers.map(({ swimmer, displayName, meets }) => (

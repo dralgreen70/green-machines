@@ -18,6 +18,8 @@ model Swimmer {
   /// private, team, or public. New and existing swimmers default to private.
   visibility      String     @default("private")
   times           SwimTime[]
+  guardians       Guardian[]
+  invites         Invite[]
 
   @@unique([firstName, lastName])
 }
@@ -65,4 +67,42 @@ model RaceShare {
   eventName String
   payload   String
   createdAt DateTime @default(now())
+}
+
+/// A parent's LaneReel account.
+model User {
+  id           Int        @id @default(autoincrement())
+  email        String     @unique
+  /// scrypt: "salt.hash", both base64url.
+  passwordHash String
+  createdAt    DateTime   @default(now())
+  guardians    Guardian[]
+  invites      Invite[]
+}
+
+/// A parent (or guardian) who can see and manage a swimmer. A swimmer can have several.
+model Guardian {
+  userId    Int
+  swimmerId Int
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  swimmer   Swimmer  @relation(fields: [swimmerId], references: [id], onDelete: Cascade)
+
+  @@id([userId, swimmerId])
+  @@index([swimmerId])
+}
+
+/// A one-time code a parent shares so another parent can join a swimmer.
+model Invite {
+  code        String    @id
+  swimmerId   Int
+  createdById Int
+  createdAt   DateTime  @default(now())
+  expiresAt   DateTime
+  usedById    Int?
+  usedAt      DateTime?
+  swimmer     Swimmer   @relation(fields: [swimmerId], references: [id], onDelete: Cascade)
+  createdBy   User      @relation(fields: [createdById], references: [id], onDelete: Cascade)
+
+  @@index([swimmerId])
 }

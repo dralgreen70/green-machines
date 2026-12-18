@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { canUpload } from "@/lib/auth/session";
 import { prisma } from "@/lib/prisma";
+import { getViewer, inScope, swimmerScope } from "@/lib/auth/viewer";
 import { meetsFor } from "@/lib/recap/recap";
 import { planUpload, validateUploadSwim, type UploadSwim } from "@/lib/uploads/plan";
 
@@ -33,8 +34,11 @@ export async function POST(request: NextRequest) {
     else swims.push(result);
   });
 
-  const swimmer = await prisma.swimmer.findUnique({ where: { id: swimmerId }, select: { id: true } });
-  if (!swimmer) return NextResponse.json({ error: "That swimmer isn't on the roster." }, { status: 404 });
+  const scope = await swimmerScope(await getViewer(request.cookies));
+  const swimmer = inScope(scope, swimmerId)
+    ? await prisma.swimmer.findUnique({ where: { id: swimmerId }, select: { id: true } })
+    : null;
+  if (!swimmer) return NextResponse.json({ error: "That swimmer isn't in your family." }, { status: 404 });
 
   const loadExisting = () =>
     prisma.swimTime.findMany({

@@ -5,7 +5,7 @@ import { createHash, createHmac, timingSafeEqual } from "node:crypto";
  * SESSION_SECRET (or, if that isn't set, a key derived from ADMIN_PASSWORD),
  * so it can't be forged by typing a value into the browser.
  */
-export type Role = "admin" | "upload";
+export type Role = "admin" | "upload" | `user-${number}`;
 
 export const ADMIN_COOKIE = "admin_token";
 export const UPLOAD_COOKIE = "gm_upload";
@@ -51,10 +51,19 @@ export function codeMatches(input: unknown, expected: string | undefined): boole
   return safeEqual(input.trim(), expected.trim());
 }
 
-/** Upload access: an upload session, or being signed in as admin. */
+/** Upload access: a parent account, the family upload code, or being signed in as admin. */
 export function canUpload(cookies: { get(name: string): { value: string } | undefined }): boolean {
   return (
+    userIdFromSession(cookies.get("lr_session")?.value) != null ||
     verifySession(cookies.get(UPLOAD_COOKIE)?.value, "upload") ||
     verifySession(cookies.get(ADMIN_COOKIE)?.value, "admin")
   );
+}
+
+/** A parent's account session: the user id, or null if missing, expired or forged. */
+export function userIdFromSession(token: string | undefined, now = Date.now()): number | null {
+  const role = token?.split(".")[0] ?? "";
+  const match = /^user-(\d+)$/.exec(role);
+  if (!match) return null;
+  return verifySession(token, role as Role, now) ? Number(match[1]) : null;
 }

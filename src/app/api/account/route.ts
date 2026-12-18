@@ -1,0 +1,66 @@
+import { NextRequest, NextResponse } from "next/server";
+import { Prisma } from "@prisma/client";
+import { prisma } from "@/lib/prisma";
+import { normalizeEmail, passwordProblem } from "@/lib/auth/account";
+import { hashPassword } from "@/lib/auth/password";
+import { accountRoute, fail, withUserSession } from "@/lib/auth/respond";
+import { getViewer } from "@/lib/auth/viewer";
+
+/** The signed-in parent, their swimmers, and (for admins) swimmers nobody manages yet. */
+export async function GET(request: NextRequest) {
+  return accountRoute(async () => {
+    const viewer = await getViewer(request.cookies);
+    if (!viewer.user) return fail(401, "Sign in first.");
+    const guardians = await prisma.guardian.findMany({
+      where: { userId: viewer.user.id },
+      select: {
+        swimmer: {
+          select: { id: true, firstName: true, lastName: true, _count: { select: { times: true, guardians: true } } },
+        },
+      },
+      orderBy: { createdAt: "asc" },
+    });
+    const unclaimed = viewer.user.isAdmin
+      ? await prisma.swimmer.findMany({
+          where: { guardians: { none: {} } },
+          select: { id: true, firstName: true, lastName: true, _count: { select: { times: true } } },
+          orderBy: { firstName: "asc" },
+        })
+      : [];
+    return NextResponse.json({
+      email: viewer.user.email,
+      isAdmin: viewer.user.isAdmin,
+      swimmers: guardians.map(({ swimmer }) => ({
+        id: swimmer.id,
+        firstName: swimmer.firstName,
+        lastName: swimmer.lastName,
+        times: swimmer._count.times,
+        parents: swimmer._count.guardians,
+      })),
+      unclaimed: unclaimed.map((s) => ({ id: s.id, firstName: s.firstName, lastName: s.lastName, times: s._count.times })),
+    });
+  });
+}
+
+/** Create an account: { email, password }. */
+export async function POST(request: NextRequest) {
+  return accountRoute(async () => {
+    const body = (await request.json().catch(() => ({}))) as { email?: unknown; password?: unknown };
+    const email = normalizeEmail(body.email);
+    if (!email) return fail(400, "Enter a real email address.");
+    const problem = passwordProblem(body.password);
+    if (problem) return fail(400, problem);
+    try {
+      const user = await prisma.user.create({
+        data: { email, passwordHash: await hashPassword(body.password as string) },
+        select: { id: true },
+      });
+      return withUserSession(NextResponse.json({ ok: true }), user.id);
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+        return fail(409, "There's already an account with that email. Sign in instead.");
+      }
+      throw error;
+    }
+  });
+}

@@ -92,6 +92,13 @@ function CodeGate({ onUnlocked }: { onUnlocked: () => void }) {
       >
         {busy ? "Checking…" : "Unlock uploads"}
       </button>
+      <p className="mt-5 border-t border-slate-800 pt-4 text-center text-sm text-slate-400">
+        Have a LaneReel account?{" "}
+        <Link href="/signin?next=/upload" className="font-bold text-emerald-300 underline">
+          Sign in
+        </Link>{" "}
+        to add meets for your own swimmers.
+      </p>
     </form>
   );
 }
@@ -229,7 +236,17 @@ export default function UploadResults() {
         {auth === "checking" && <p className="mt-8 text-slate-400">Loading…</p>}
         {auth === "locked" && <CodeGate onUnlocked={() => void loadRoster()} />}
 
-        {auth === "ok" && (
+        {auth === "ok" && roster.length === 0 && (
+          <div className="mx-auto mt-8 max-w-md rounded-3xl border border-slate-800 bg-slate-900/70 p-6 text-center">
+            <p className="text-lg font-bold">Add your swimmer first.</p>
+            <p className="mt-1 text-sm text-slate-400">Your account doesn&apos;t have any swimmers yet.</p>
+            <Link href="/account" className="mt-4 inline-block rounded-full bg-emerald-400 px-5 py-2.5 font-black text-emerald-950 hover:bg-emerald-300">
+              Go to My swimmers
+            </Link>
+          </div>
+        )}
+
+        {auth === "ok" && roster.length > 0 && (
           <>
             <div
               onDragOver={(e) => {
