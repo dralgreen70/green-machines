@@ -37,7 +37,7 @@ describe("LSC dedupe", () => {
     assert.equal(kept?.splits.length, 2);
   });
 
-  it("skips a swim we already have, backfills missing splits, and updates a prelim", () => {
+  it("skips a swim we already have, backfills missing splits, and keeps a prelim when the final arrives", () => {
     const existing: StoredTime[] = [
       { id: 10, eventName: "100 FR SCY", timeInSeconds: 59.03, date: "2026-11-14T12:00:00.000Z", meetName: "Splash", course: "SCY", splitCount: 0 },
       { id: 11, eventName: "50 FR SCY", timeInSeconds: 28.2, date: "2026-11-14", meetName: "TCA Splash Down", course: "SCY", splitCount: 0 },
@@ -56,8 +56,9 @@ describe("LSC dedupe", () => {
     assert.equal(hundred.updateMeet, true);
     assert.equal(hundred.existingId, 10);
     const fifty = plans.find((plan) => plan.swim.eventName === "50 FR SCY")!;
-    assert.equal(fifty.updateTime, true);
-    assert.equal(fifty.existingId, 11);
+    // 28.20 (prelim) stays; the 27.27 final is its own swim.
+    assert.equal(fifty.insert, true);
+    assert.equal(fifty.existingId, null);
     const two = plans.find((plan) => plan.swim.eventName === "200 FR SCY")!;
     assert.equal(two.insert, true);
   });

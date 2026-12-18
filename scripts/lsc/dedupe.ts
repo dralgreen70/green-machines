@@ -6,9 +6,11 @@
  * meet's start and end, so a time already stored on a day inside that meet
  * is the same swim too. Re-running does not insert a second SwimTime.
  *
- * Prelims and finals of one event share the meet date in a PDF. The final is
- * kept. A later file with a different time in the same event/date/meet slot
- * updates that row (a prelim that was all the meet had posted).
+ * Prelims and finals of one event share the meet date in a PDF. Within one
+ * file the final is kept. A different time already stored for the same event,
+ * day and meet is a different swim (a prelim and a final are both real), so
+ * it is inserted alongside, never written over: a stored time is never
+ * changed, so a best time can't silently disappear.
  */
 
 import { sameSwim } from "../../src/lib/uploads/plan";
@@ -31,8 +33,6 @@ export interface SwimPlan {
   insert: boolean;
   /** Add splits onto a stored swim that has none. */
   backfillSplits: boolean;
-  /** The stored time changed (prelim replaced by a final, or a correction). */
-  updateTime: boolean;
   /** Adopt the LSC meet name onto a swim we already had under another name. */
   updateMeet: boolean;
 }
@@ -68,14 +68,6 @@ function dayNumber(date: string): number {
   return Number.isNaN(parsed) ? Number.NaN : Math.round(parsed / 86_400_000);
 }
 
-function sameSlot(stored: StoredTime, swim: LscSwim): boolean {
-  return (
-    stored.eventName === swim.eventName &&
-    stored.meetName === swim.meetName &&
-    dayNumber(stored.date) === dayNumber(swim.date)
-  );
-}
-
 /**
  * Same performance, even when a PDF dated the swim on the meet's first day
  * and an earlier upload used the real session day.
@@ -108,24 +100,11 @@ export function planSwims(swims: LscSwim[], existing: StoredTime[]): SwimPlan[] 
         existingId: same.id,
         insert: false,
         backfillSplits,
-        updateTime: false,
         updateMeet,
       });
       continue;
     }
-    const slot = existing.find((stored) => sameSlot(stored, swim));
-    if (slot) {
-      plans.push({
-        swim,
-        existingId: slot.id,
-        insert: false,
-        backfillSplits: false,
-        updateTime: Math.abs(slot.timeInSeconds - swim.timeInSeconds) >= 0.005,
-        updateMeet: false,
-      });
-      continue;
-    }
-    plans.push({ swim, existingId: null, insert: true, backfillSplits: false, updateTime: false, updateMeet: false });
+    plans.push({ swim, existingId: null, insert: true, backfillSplits: false, updateMeet: false });
   }
   return plans;
 }

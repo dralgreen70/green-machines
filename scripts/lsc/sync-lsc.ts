@@ -179,16 +179,7 @@ async function applyPlans(swimmerId: number, plans: ReturnType<typeof planSwims>
           continue;
         }
         if (plan.existingId == null) continue;
-        if (plan.updateTime) {
-          await prisma.swimTime.update({
-            where: { id: plan.existingId },
-            data: { timeInSeconds: swim.timeInSeconds, course: swim.course },
-          });
-          if (splits.length) {
-            await prisma.swimSplit.deleteMany({ where: { swimTimeId: plan.existingId } });
-            await prisma.swimSplit.createMany({ data: splits.map((split) => ({ ...split, swimTimeId: plan.existingId! })) });
-          }
-        } else if (plan.updateMeet) {
+        if (plan.updateMeet) {
           await prisma.swimTime.update({
             where: { id: plan.existingId },
             data: { meetName: swim.meetName },
@@ -254,8 +245,8 @@ async function finish(
     const plans = planSwims(swims, existing);
     inserted += plans.filter((plan) => plan.insert).length;
     splitsBackfilled += plans.filter((plan) => plan.backfillSplits).length;
-    updated += plans.filter((plan) => plan.updateTime || plan.updateMeet).length;
-    skippedDuplicates += plans.filter((plan) => !plan.insert && !plan.backfillSplits && !plan.updateTime && !plan.updateMeet).length;
+    updated += plans.filter((plan) => plan.updateMeet).length;
+    skippedDuplicates += plans.filter((plan) => !plan.insert && !plan.backfillSplits && !plan.updateMeet).length;
     if (!dryRun) await applyPlans(swimmerId, plans);
   }
   return {

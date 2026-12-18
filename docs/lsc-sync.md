@@ -34,7 +34,7 @@ The PDF is a Meet Manager report. `scripts/lsc/pdf-results.ts` places each text 
 
 `scripts/lsc/dedupe.ts` uses `sameSwim` from the upload planner: same event (`100 FR SCY`), same time within 0.005s, and a date within one day. A PDF-dated swim also matches a stored swim on any day from the meet start through the meet end, so an upload from session 3 is not inserted again when the PDF only knows the meet's first day. Re-running is a no-op for those rows.
 
-Missing `SwimSplit` rows are inserted when the new file has splits and the stored swim has none. Existing splits are left in place. A different time in the same event, meet, and day (a prelim that was all the file had, then a final) updates that one row. Prelims and finals in one file collapse to the final before anything is written. There is no schema change: one row per swimmer, event, day, and meet name.
+Missing `SwimSplit` rows are inserted when the new file has splits and the stored swim has none. Existing splits are left in place. A different time in the same event, meet, and day (a prelim stored earlier, then the final) is inserted as its own swim: both are real swims, and a stored time is never overwritten, so a best time can't silently disappear. Prelims and finals in one file collapse to the final before anything is written. There is no schema change.
 
 ## Adding an LSC
 
