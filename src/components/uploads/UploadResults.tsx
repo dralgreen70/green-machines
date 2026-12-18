@@ -15,6 +15,7 @@ import {
   type UploadSwim,
 } from "@/lib/uploads/plan";
 import { readResultFiles, type ReadResult } from "@/lib/uploads/readFiles";
+import { isImage, readScreenshots } from "@/lib/uploads/readScreenshots";
 
 type Auth = "checking" | "locked" | "ok";
 
@@ -135,7 +136,18 @@ export default function UploadResults() {
     setDone(null);
     setError("");
     try {
-      const result = await readResultFiles(files);
+      const pictures = files.filter(isImage);
+      const others = files.filter((f) => !isImage(f));
+      const result: ReadResult = others.length ? await readResultFiles(others) : { swims: [], notes: [], errors: [] };
+      if (pictures.length) {
+        const shots = await readScreenshots(pictures);
+        result.swims.push(...shots.swims);
+        result.notes.push(...shots.notes);
+        result.errors.push(...shots.errors);
+        if (shots.unavailable && !others.length) {
+          result.errors.push("You can still add this meet with the results file: see \"Where's the file?\" below.");
+        }
+      }
       setRead(result);
       const found = athletesIn(result.swims);
       const matched = matchRoster(roster, found);
@@ -210,8 +222,8 @@ export default function UploadResults() {
         <p className="text-sm font-bold uppercase tracking-[0.3em] text-emerald-300">Upload results</p>
         <h1 className="mt-2 text-4xl font-black tracking-tight sm:text-5xl">Add a meet in a minute</h1>
         <p className="mt-3 max-w-2xl text-slate-300">
-          Drop in the results file the meet sends out: the Hy-Tek .zip, .hy3, or .cl2, Meet Manager text, or a CSV.
-          We find your swimmers, skip what we already have, and build the meet recap.
+          Screenshot your swimmer&apos;s results in Meet Mobile, or drop in the results file the meet sends out. We find
+          your swimmers, skip what we already have, and build the meet recap. You check everything before it&apos;s saved.
         </p>
 
         {auth === "checking" && <p className="mt-8 text-slate-400">Loading…</p>}
@@ -219,7 +231,7 @@ export default function UploadResults() {
 
         {auth === "ok" && (
           <>
-            <label
+            <div
               onDragOver={(e) => {
                 e.preventDefault();
                 setDragging(true);
@@ -230,27 +242,63 @@ export default function UploadResults() {
                 setDragging(false);
                 void onFiles(e.dataTransfer.files);
               }}
-              className={`mt-8 flex cursor-pointer flex-col items-center justify-center rounded-3xl border-2 border-dashed px-6 py-12 text-center transition ${dragging ? "border-emerald-400 bg-emerald-500/10" : "border-slate-700 bg-slate-900/50 hover:border-emerald-400/60"}`}
+              className={`mt-8 grid gap-4 rounded-3xl transition sm:grid-cols-2 ${dragging ? "bg-emerald-500/10 ring-2 ring-emerald-400" : ""}`}
             >
-              <span className="text-4xl" aria-hidden>
-                📄
-              </span>
-              <span className="mt-3 text-lg font-extrabold">{reading ? "Reading…" : "Drop the results file here"}</span>
-              <span className="mt-1 text-sm text-slate-400">or tap to choose · .zip .hy3 .cl2 .sd3 .txt .csv</span>
-              <input
-                type="file"
-                multiple
-                accept=".zip,.hy3,.cl2,.sd3,.txt,.csv"
-                className="sr-only"
-                onChange={(e) => {
-                  void onFiles(e.target.files);
-                  e.target.value = "";
-                }}
-              />
-            </label>
+              <label className="flex cursor-pointer flex-col items-center justify-center rounded-3xl border-2 border-dashed border-emerald-500/50 bg-emerald-500/5 px-6 py-10 text-center transition hover:border-emerald-400">
+                <span className="text-4xl" aria-hidden>
+                  📱
+                </span>
+                <span className="mt-3 text-lg font-extrabold">{reading ? "Reading…" : "Add Meet Mobile screenshots"}</span>
+                <span className="mt-1 text-sm text-slate-400">Easiest · up to 6 at a time</span>
+                <input
+                  type="file"
+                  multiple
+                  accept="image/*"
+                  disabled={reading}
+                  className="sr-only"
+                  onChange={(e) => {
+                    void onFiles(e.target.files);
+                    e.target.value = "";
+                  }}
+                />
+              </label>
+              <label className="flex cursor-pointer flex-col items-center justify-center rounded-3xl border-2 border-dashed border-slate-700 bg-slate-900/50 px-6 py-10 text-center transition hover:border-emerald-400/60">
+                <span className="text-4xl" aria-hidden>
+                  📄
+                </span>
+                <span className="mt-3 text-lg font-extrabold">{reading ? "Reading…" : "Drop a results file"}</span>
+                <span className="mt-1 text-sm text-slate-400">Most complete · .zip .hy3 .cl2 .sd3 .txt .csv</span>
+                <input
+                  type="file"
+                  multiple
+                  accept=".zip,.hy3,.cl2,.sd3,.txt,.csv"
+                  disabled={reading}
+                  className="sr-only"
+                  onChange={(e) => {
+                    void onFiles(e.target.files);
+                    e.target.value = "";
+                  }}
+                />
+              </label>
+            </div>
+            <details className="mt-4 rounded-2xl border border-slate-800 bg-slate-900/40 px-4 py-3 text-sm text-slate-300">
+              <summary className="cursor-pointer font-bold text-slate-100">How do I get these?</summary>
+              <div className="mt-3 space-y-3">
+                <p>
+                  <strong>Screenshots:</strong> in Meet Mobile, open the meet, tap <em>Athletes</em>, tap your swimmer, and
+                  screenshot their results (scroll and take more if the list is long). Splits come along if they&apos;re on
+                  screen.
+                </p>
+                <p>
+                  <strong>Where&apos;s the file?</strong> Most meets post results on the host team&apos;s website or email
+                  them out after the meet, usually as a .zip (&quot;Hy-Tek results&quot; or &quot;SDIF&quot;). Ask your
+                  coach or the meet host if you can&apos;t find it.
+                </p>
+              </div>
+            </details>
             <p className="mt-3 text-center text-xs text-slate-400">
-              🔒 The whole file is read on your device. Only your swimmers&apos; swims are sent to the site; no one
-              else&apos;s results leave this browser.
+              🔒 Results files are read on your device and only your swimmers&apos; swims are sent to the site.
+              Screenshots are read by Claude (Anthropic) to pull out the times; we don&apos;t keep the pictures.
             </p>
 
             {read && (
@@ -305,7 +353,7 @@ export default function UploadResults() {
                             aria-label={`Add a name for ${swimmer.firstName}`}
                             className="w-full min-w-0 rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-slate-300 sm:w-auto sm:flex-1"
                           >
-                            <option value="">{mine.length ? "+ Another name…" : "Not in this file · pick a name"}</option>
+                            <option value="">{mine.length ? "+ Another name…" : "Not found · pick a name"}</option>
                             {athletes
                               .filter((a) => !taken.has(a.key))
                               .map((a) => (
@@ -323,7 +371,7 @@ export default function UploadResults() {
                 {missingMeetInfo && (
                   <div className="mt-5 grid gap-3 sm:grid-cols-2">
                     <p className="text-sm text-amber-200 sm:col-span-2">
-                      This file doesn&apos;t say the meet name or date for every swim. Fill them in:
+                      These results don&apos;t say the meet name or date for every swim. Fill them in:
                     </p>
                     <label className="text-sm font-semibold">
                       Meet name

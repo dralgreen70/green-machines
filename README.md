@@ -47,6 +47,13 @@ sends out: a Hy-Tek `.zip`, `.hy3`, `.cl2`/`.sd3`, Meet Manager text, or a CSV.
   Uploaded splits are added to synced swims that have none.
 - When the weekly sync later finds an uploaded swim, it keeps that row and
   switches it to USA Swimming's official meet name.
+- **Meet Mobile screenshots** are read by Claude through the Anthropic API
+  (`ANTHROPIC_API_KEY`, marked Sensitive in Vercel). The pictures are shrunk
+  in the browser, sent to `/api/uploads/screenshot`, and turned into the same
+  preview as a file; nothing is saved until the parent confirms. Each read
+  costs a few cents of prepaid API credit. Without a key, or with no credit
+  left, the button says so and the results file still works. Set
+  `SCREENSHOT_MODEL` to use a different model (default `claude-opus-5-5`).
 - Login cookies are signed (`SESSION_SECRET`, or a key derived from
   `ADMIN_PASSWORD`). Changing the admin password signs everyone out.
 
