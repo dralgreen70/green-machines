@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { drawPool } from "@/lib/race/draw";
+import { wideCamera } from "@/lib/race/render/camera";
+import { drawRaceScene } from "@/lib/race/render/scene";
+import { View } from "@/lib/race/render/view";
 import { poolLengthFor } from "@/lib/race/events";
 import { projectRace } from "@/lib/race/project";
 import type { RaceModel } from "@/lib/race/types";
@@ -62,17 +64,18 @@ export function PoolCanvas({
           canvas.height = pixelH;
         }
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        drawPool(
-          ctx,
-          { x: 0, y: 0, width, height },
-          {
-            swimmers: projection.swimmers,
-            cuts: projection.cuts,
-            poolLength: poolLengthFor(model.course),
-            course: model.course,
-            waterTime: now / 1000,
-          }
-        );
+        const poolLength = poolLengthFor(model.course);
+        const view = new View({ x: 0, y: 0, width, height }, wideCamera(poolLength), "horizontal", 1.5);
+        drawRaceScene(ctx, view, {
+          swimmers: projection.swimmers,
+          cuts: projection.cuts,
+          poolLength,
+          course: model.course,
+          waterTime: now / 1000,
+          places: new Map(
+            projection.standings.filter((row) => row.finished).map((row) => [row.laneIndex, row.place])
+          ),
+        });
         if (now - lastUi > 70) {
           lastUi = now;
           onFrameRef.current(clock.elapsed, clock.playing);

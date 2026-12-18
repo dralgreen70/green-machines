@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PoolCanvas, type LiveRace } from "@/components/race/PoolCanvas";
 import { SAMPLE_CSV, SAMPLE_MEET, createDemoHeat } from "@/lib/race/demo";
-import { drawVerticalBroadcast } from "@/lib/race/draw";
+import { drawBroadcastFrame, prepareBroadcast } from "@/lib/race/render/broadcast";
 import {
   eventTitle,
   lengthsFor,
@@ -88,34 +88,27 @@ function downloadBlob(blob: Blob, filename: string) {
 
 function VerticalPreview({ model, elapsed }: { model: RaceModel; elapsed: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
+  const broadcast = useMemo(() => prepareBroadcast(model, 1), [model]);
   useEffect(() => {
     const canvas = ref.current;
     const ctx = canvas?.getContext("2d");
     if (!canvas || !ctx) return;
-    const projection = projectRace(model, elapsed);
-    drawVerticalBroadcast(ctx, {
-      width: 360,
-      height: 640,
-      eventName: model.heatName || "Swim",
-      course: model.course,
-      clock: formatTime(Math.min(elapsed, projection.duration)),
-      standings: projection.standings,
-      scene: {
-        swimmers: projection.swimmers,
-        cuts: projection.cuts,
-        poolLength: poolLengthFor(model.course),
-        course: model.course,
-        waterTime: elapsed,
-      },
-      watermark: model.watermark,
-    });
-  }, [model, elapsed]);
+    const { timeline, duration } = broadcast;
+    // Paused at the start shows the lineup; at the end, the results card.
+    const videoTime =
+      elapsed <= 0
+        ? timeline.intro * 0.55
+        : elapsed >= duration
+          ? timeline.raceEndsAt + 2.4
+          : timeline.videoTimeAt(elapsed);
+    drawBroadcastFrame(ctx, broadcast, { width: canvas.width, height: canvas.height, videoTime });
+  }, [broadcast, elapsed]);
   return (
     <canvas
       ref={ref}
-      width={360}
-      height={640}
-      className="h-auto w-[168px] rounded-2xl border border-slate-700 shadow-xl"
+      width={540}
+      height={960}
+      className="h-auto w-[200px] rounded-2xl border border-slate-700 shadow-xl"
       aria-label="9 by 16 race preview"
     />
   );
@@ -594,7 +587,7 @@ export default function RaceStudio() {
   async function exportVideo() {
     setExporting(true);
     setExportProgress(0);
-    setExportMessage("Recording the vertical race…");
+    setExportMessage("Rendering the broadcast: lineup, race, slow-motion finish, and results…");
     try {
       const result = await exportVerticalRace(liveRef.current.model, liveRef.current.clock.speed || 1, setExportProgress);
       downloadBlob(result.blob, result.filename);
@@ -950,7 +943,7 @@ export default function RaceStudio() {
           <section id="export" className="rounded-2xl border border-slate-200 bg-white p-4 shadow">
             <h2 className="text-lg font-extrabold text-slate-900">Share and 9:16 export</h2>
             <p className="mt-1 text-sm text-slate-500">
-              The video is recorded in the browser. A subtle watermark is on by default and can be renamed or turned off.
+              A broadcast-style 1080×1920 video with a lineup intro, a camera that follows the race, split call-outs, a slow-motion finish, results, and sound. It is made right in your browser. The watermark is on by default and can be renamed or turned off.
             </p>
             <div className="mt-3 flex gap-4">
               <VerticalPreview model={model} elapsed={elapsed} />
@@ -977,7 +970,7 @@ export default function RaceStudio() {
                   Copy share link
                 </button>
                 <button type="button" onClick={exportVideo} disabled={exporting || activeCount === 0} className="w-full rounded-xl bg-green-700 px-3 py-2 text-sm font-bold text-white disabled:bg-slate-300">
-                  {exporting ? `Exporting ${Math.round(exportProgress * 100)}%` : "Download 9:16 video"}
+                  {exporting ? `Rendering ${Math.round(exportProgress * 100)}%` : "Download 9:16 video"}
                 </button>
                 {exporting && (
                   <div className="h-2 overflow-hidden rounded-full bg-slate-100">

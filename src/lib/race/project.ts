@@ -22,6 +22,8 @@ export interface ProjectedSwimmer {
   stroke: Stroke;
   progress: Progress;
   ghost: boolean;
+  /** Final time in seconds, used for pace and finish effects. */
+  finalTime: number;
 }
 
 export interface CutLine {
@@ -37,37 +39,44 @@ export interface Projection {
   duration: number;
 }
 
-export function projectRace(model: RaceModel, elapsed: number): Projection {
+/** Real (non-ghost) entries with their race clocks, in lane order. */
+export function raceEntries(model: RaceModel): RankedSwimmer[] {
   const ranked: RankedSwimmer[] = [];
-  const swimmers: ProjectedSwimmer[] = [];
-
   model.lanes.forEach((lane, index) => {
     if (lane.timeInSeconds == null || lane.timeInSeconds <= 0) return;
     if (!lane.firstName && !lane.query) return;
-    const clock = {
-      timeInSeconds: lane.timeInSeconds,
-      lengths: Math.max(1, lane.lengths),
-      splits: lane.splits,
-      poolLength: poolLengthFor(lane.course),
-    };
-    const name = raceLabel(lane.firstName || lane.query, lane.lastName, {
-      revealFullName: model.revealFullNames,
-    });
     ranked.push({
       laneIndex: index,
       lane: index + 1,
-      name,
+      name: raceLabel(lane.firstName || lane.query, lane.lastName, {
+        revealFullName: model.revealFullNames,
+      }),
       color: lane.color,
       stroke: lane.stroke,
-      clock,
+      clock: {
+        timeInSeconds: lane.timeInSeconds,
+        lengths: Math.max(1, lane.lengths),
+        splits: lane.splits,
+        poolLength: poolLengthFor(lane.course),
+      },
     });
+  });
+  return ranked;
+}
+
+export function projectRace(model: RaceModel, elapsed: number): Projection {
+  const ranked = raceEntries(model);
+  const swimmers: ProjectedSwimmer[] = [];
+
+  ranked.forEach(({ laneIndex: index, name, clock, color, stroke }) => {
     swimmers.push({
       laneIndex: index,
-      color: lane.color,
+      color,
       name,
-      stroke: lane.stroke,
-      progress: progressAt(clock, elapsed, lane.stroke),
+      stroke,
+      progress: progressAt(clock, elapsed, stroke),
       ghost: false,
+      finalTime: clock.timeInSeconds,
     });
   });
 
@@ -94,6 +103,7 @@ export function projectRace(model: RaceModel, elapsed: number): Projection {
       stroke: ghost.stroke,
       progress,
       ghost: true,
+      finalTime: ghost.timeInSeconds,
     });
   }
 
