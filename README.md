@@ -33,6 +33,23 @@ psql "$DATABASE_URL" -f prisma/migrations/20261218120000_race_studio_v2/migratio
 That migration is idempotent (`IF NOT EXISTS`). Run it before the next weekly sync:
 the sync reads every `Swimmer` column and fails until the new columns exist.
 
+## Parent uploads
+
+Families add a meet at `/upload` by dropping in the results file the meet
+sends out: a Hy-Tek `.zip`, `.hy3`, `.cl2`/`.sd3`, Meet Manager text, or a CSV.
+
+- Set `UPLOAD_CODE` in Vercel and share it with families. Until it is set,
+  the admin password works as the code. A browser stays signed in 30 days.
+- The file is read in the browser. Only swims of swimmers already on the
+  roster are sent to the server; everyone else in the file stays on the device.
+- Swims we already have are skipped, even when the file names the meet
+  differently from USA Swimming (same event, same time, within a day).
+  Uploaded splits are added to synced swims that have none.
+- When the weekly sync later finds an uploaded swim, it keeps that row and
+  switches it to USA Swimming's official meet name.
+- Login cookies are signed (`SESSION_SECRET`, or a key derived from
+  `ADMIN_PASSWORD`). Changing the admin password signs everyone out.
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:

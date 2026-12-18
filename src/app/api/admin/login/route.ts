@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { serialize } from "cookie";
+import { ADMIN_COOKIE, codeMatches, createSession } from "@/lib/auth/session";
 
 export async function POST(request: NextRequest) {
   try {
@@ -13,14 +14,19 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (password !== adminPassword) {
+    if (!codeMatches(password, adminPassword)) {
+      await new Promise((resolve) => setTimeout(resolve, 600));
       return NextResponse.json(
         { error: "Invalid password" },
         { status: 401 }
       );
     }
 
-    const cookie = serialize("admin_token", "authenticated", {
+    const token = createSession("admin", 60 * 60 * 24);
+    if (!token) {
+      return NextResponse.json({ error: "Admin password not configured" }, { status: 500 });
+    }
+    const cookie = serialize(ADMIN_COOKIE, token, {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
       sameSite: "lax",

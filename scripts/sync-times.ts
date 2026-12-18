@@ -7,6 +7,7 @@ import {
   type ScrapedTime,
   type ScrapeOptions,
 } from "./scraper";
+import { sameSwim } from "../src/lib/uploads/plan";
 
 const databaseUrl = readDatabaseUrlFromEnv();
 if (!databaseUrl.ok) {
@@ -20,6 +21,11 @@ async function upsertTimes(swimmerId: number, times: ScrapedTime[]) {
   let added = 0;
   let updated = 0;
   let splitsStored = 0;
+  // Times a parent may have uploaded from a results file, under the file's meet name.
+  const known = await prisma.swimTime.findMany({
+    where: { swimmerId },
+    select: { id: true, eventName: true, timeInSeconds: true, date: true },
+  });
 
   for (const t of times) {
     try {
@@ -45,6 +51,19 @@ async function upsertTimes(swimmerId: number, times: ScrapedTime[]) {
           });
           updated++;
         }
+      } else if (
+        known.some((k) => sameSwim({ ...k, date: k.date.toISOString() }, { ...t, date: t.date.toISOString() }))
+      ) {
+        // Same swim, uploaded earlier: adopt it under the official meet name and date.
+        const match = known.find((k) =>
+          sameSwim({ ...k, date: k.date.toISOString() }, { ...t, date: t.date.toISOString() })
+        )!;
+        await prisma.swimTime.update({
+          where: { id: match.id },
+          data: { meetName: t.meetName, date: t.date, course: t.course },
+        });
+        swimTimeId = match.id;
+        updated++;
       } else {
         const created = await prisma.swimTime.create({
           data: {

@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { ADMIN_COOKIE, verifySession } from "@/lib/auth/session";
 
 export async function GET(request: NextRequest) {
-  const token = request.cookies.get("admin_token")?.value;
-  if (token !== "authenticated") {
+  if (!verifySession(request.cookies.get(ADMIN_COOKIE)?.value, "admin")) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
