@@ -48,7 +48,7 @@ export default function RootLayout({
                 href="/race"
                 className="hover:text-green-200 transition-colors"
               >
-                Race Simulator
+                Race Studio
               </Link>
               <Link
                 href="/admin"

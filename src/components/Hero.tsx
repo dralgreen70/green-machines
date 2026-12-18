@@ -48,7 +48,7 @@ export default function Hero() {
             href="/race"
             className="bg-green-800 text-white font-bold px-6 py-3 rounded-full shadow-lg hover:shadow-xl hover:scale-105 transition-all border border-green-400"
           >
-            Race Simulator
+            Race Studio
           </Link>
         </div>
       </div>

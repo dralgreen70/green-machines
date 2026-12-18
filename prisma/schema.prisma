@@ -12,6 +12,11 @@ model Swimmer {
   firstName       String
   lastName        String
   usaSwimmingId   String?
+  dateOfBirth     DateTime?
+  /// Minors stay private unless a profile is deliberately marked public.
+  isMinor         Boolean    @default(true)
+  /// private, team, or public. New and existing swimmers default to private.
+  visibility      String     @default("private")
   times           SwimTime[]
 
   @@unique([firstName, lastName])
@@ -49,4 +54,15 @@ model SwimmerRequest {
   usaSwimmingId   String?
   requestedAt     DateTime @default(now())
   status          String   @default("pending")
+}
+
+/// Optional short link for a race. The studio also encodes the heat in the
+/// URL, so sharing still works when this table has not been migrated yet.
+model RaceShare {
+  id        String   @id @default(cuid())
+  title     String
+  course    String
+  eventName String
+  payload   String
+  createdAt DateTime @default(now())
 }
