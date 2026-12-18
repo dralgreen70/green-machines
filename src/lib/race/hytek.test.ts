@@ -162,6 +162,111 @@ Event 5  Girls 100 Yard Freestyle
     assert.ok(report.warnings.some((warning) => warning.includes("Sydney") && warning.includes("DQ")));
   });
 
+  it("reads Meet Manager HY3 finish times, dates, and does not borrow DQ splits", () => {
+    const swimmer = hy3Line((put) => {
+      put(0, "D1");
+      put(8, "Green");
+      put(28, "Madyson");
+    });
+    const result = (time: string, code: string, date: string) => {
+      const chars = Array.from({ length: 130 }, () => " ");
+      const shown = `${time.padStart(8, " ")}${code}`;
+      "E2F".split("").forEach((ch, index) => {
+        chars[index] = ch;
+      });
+      shown.split("").forEach((ch, index) => {
+        chars[3 + index] = ch;
+      });
+      date.split("").forEach((ch, index) => {
+        chars[87 + index] = ch;
+      });
+      return chars.join("");
+    };
+    const text = [
+      "B1TCA PC November SC C/B/A+ Splash Down        Miwok",
+      swimmer,
+      "E1F  798GreenFG   100A   58.73Y",
+      result("59.03", "Y", "11142026"),
+      "G1F 2   27.88F 4   59.03",
+      "E1F  798GreenFG   100B   70.00Y",
+      result("94.82", "YQ", "11152026"),
+      "G1F 2   46.45F 4   94.82",
+      "H12JNon-continuous turning action",
+      "E1F  798GreenFG   500A  345.81Y",
+      result("348.24", "Y", "11142026"),
+      "G1F 2   30.12F 4   64.10F 6   98.96F 8  134.63F10  170.14F12  205.79F14  242.04F16  278.30F18  314.78F20  348.24",
+    ].join("\n");
+    const report = parseHyTek(text, "splash.hy3");
+    assert.equal(report.swims.length, 2);
+    const hundred = report.swims[0]!;
+    assert.equal(hundred.timeInSeconds, 59.03);
+    assert.equal(hundred.date, "2026-11-14");
+    assert.equal(hundred.distance, 100);
+    assert.equal(hundred.stroke, "freestyle");
+    assert.equal(hundred.splits.length, 2);
+    assert.equal(hundred.splits[0]?.cumulativeSplitTime, 27.88);
+    assert.equal(hundred.splits[1]?.distance, 100);
+    assert.equal(hundred.meetName, "TCA PC November SC C/B/A+ Splash Down");
+    const glued = parseHyTek(
+      "B1Pacific Swimming SCY/LCM Senior Post NCS MeetMiwok                                        05102026\n" +
+        text.split("\n").slice(1).join("\n"),
+      "ncs.hy3"
+    );
+    assert.equal(glued.swims[0]?.meetName, "Pacific Swimming SCY/LCM Senior Post NCS Meet");
+    const five = report.swims[1]!;
+    assert.equal(five.distance, 500);
+    assert.equal(five.timeInSeconds, 348.24);
+    assert.equal(five.splits.length, 10);
+    assert.equal(five.splits[9]?.cumulativeSplitTime, 348.24);
+    assert.equal(five.splits[9]?.distance, 500);
+  });
+
+  it("ignores a DQ seed time and keeps the previous swim's splits", () => {
+    const good = record({
+      1: "D0",
+      12: "Green, Madyson",
+      68: " 100",
+      72: "1",
+      81: "11142026",
+      116: "   59.03",
+      124: "Y",
+    });
+    const goodSplits = record({
+      1: "G0",
+      16: "Green, Madyson",
+      59: "  50",
+      63: "C",
+      64: "   27.88",
+      72: "   59.03",
+    });
+    const dq = record({
+      1: "D0",
+      12: "Green, Madyson",
+      68: " 100",
+      72: "2",
+      81: "11152026",
+      89: "1:05.00",
+      97: "Y",
+      116: "DQY",
+      124: "Y",
+    });
+    const dqSplits = record({
+      1: "G0",
+      16: "Green, Madyson",
+      59: "  50",
+      63: "C",
+      64: "   46.45",
+      72: " 1:34.82",
+    });
+    const report = parseHyTek([good, goodSplits, dq, dqSplits].join("\n"), "meet.cl2");
+    assert.equal(report.swims.length, 1);
+    assert.equal(report.swims[0]?.timeInSeconds, 59.03);
+    assert.equal(report.swims[0]?.stroke, "freestyle");
+    assert.equal(report.swims[0]?.splits.length, 2);
+    assert.equal(report.swims[0]?.splits[0]?.cumulativeSplitTime, 27.88);
+    assert.equal(report.swims[0]?.splits[1]?.cumulativeSplitTime, 59.03);
+  });
+
   it("tells the user when a file is not Hy-Tek", () => {
     const report = parseHyTek("hello there\nthis is a note\n");
     assert.equal(report.swims.length, 0);

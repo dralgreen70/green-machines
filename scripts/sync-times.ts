@@ -1,3 +1,11 @@
+/**
+ * Legacy USA Swimming Data Hub scraper.
+ *
+ * data.usaswimming.org/datahub/usas/individualsearch now redirects to a
+ * logged-in athlete search, so this script cannot run until that login is
+ * available. The weekly sync uses the public LSC importer instead
+ * (`npm run sync`, scripts/sync-lsc.ts). Run this one with `npm run sync:usas`.
+ */
 import { PrismaClient } from "@prisma/client";
 import { chromium } from "playwright";
 import { readDatabaseUrlFromEnv } from "./database-url";
@@ -143,9 +151,10 @@ async function getExistingYearCounts(
   return yearCounts;
 }
 
-async function syncExistingSwimmers() {
+async function syncExistingSwimmers(): Promise<{ attempted: number; failed: number }> {
   console.log("=== Syncing existing swimmers ===");
   const swimmers = await prisma.swimmer.findMany();
+  let failed = 0;
 
   const browser = await chromium.launch({ headless: true });
   const context = await browser.newContext();
@@ -181,6 +190,7 @@ async function syncExistingSwimmers() {
           console.log(`  No times found`);
         }
       } catch (error) {
+        failed += 1;
         console.error(
           `  Failed to sync ${swimmer.firstName} ${swimmer.lastName}:`,
           error instanceof Error ? error.message : error
@@ -190,9 +200,10 @@ async function syncExistingSwimmers() {
   } finally {
     await browser.close();
   }
+  return { attempted: swimmers.length, failed };
 }
 
-async function processPendingRequests() {
+async function processPendingRequests(): Promise<{ attempted: number; failed: number }> {
   console.log("\n=== Processing pending swimmer requests ===");
   const pendingRequests = await prisma.swimmerRequest.findMany({
     where: { status: "pending" },
@@ -200,8 +211,9 @@ async function processPendingRequests() {
 
   if (pendingRequests.length === 0) {
     console.log("No pending requests.");
-    return;
+    return { attempted: 0, failed: 0 };
   }
+  let failed = 0;
 
   const browser = await chromium.launch({ headless: true });
   const context = await browser.newContext();
@@ -261,6 +273,7 @@ async function processPendingRequests() {
           console.log(`  Request status: failed`);
         }
       } catch (error) {
+        failed += 1;
         console.error(
           `  Error processing request for ${req.firstName} ${req.lastName}:`,
           error instanceof Error ? error.message : error
@@ -274,20 +287,30 @@ async function processPendingRequests() {
   } finally {
     await browser.close();
   }
+  return { attempted: pendingRequests.length, failed };
 }
 
 async function main() {
   console.log(`\n🏊 LaneReel Time Sync`);
   console.log(`Started: ${new Date().toISOString()}\n`);
 
+  let failedAll = false;
   try {
-    await syncExistingSwimmers();
-    await processPendingRequests();
+    const existing = await syncExistingSwimmers();
+    const pending = await processPendingRequests();
+    const attempted = existing.attempted + pending.attempted;
+    const failed = existing.failed + pending.failed;
+    failedAll = attempted > 0 && failed === attempted;
   } catch (error) {
     console.error("Sync failed:", error);
     process.exit(1);
   } finally {
     await prisma.$disconnect();
+  }
+
+  if (failedAll) {
+    console.error(`\nSync failed for every swimmer: ${new Date().toISOString()}`);
+    process.exit(1);
   }
 
   console.log(`\n✅ Sync complete: ${new Date().toISOString()}`);

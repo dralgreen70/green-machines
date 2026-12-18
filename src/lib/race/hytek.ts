@@ -60,8 +60,10 @@ function ageFromSdif(dob: string, ageField: string, now = new Date()): number | 
 function readTime(raw: string): { time: number | null; code: string | null } {
   const trimmed = raw.trim().toUpperCase();
   if (!trimmed) return { time: null, code: null };
-  if (["NT", "NS", "DQ", "SCR", "DNF", "DNS"].includes(trimmed)) {
-    return { time: null, code: trimmed };
+  // Meet Manager writes the course on the code too: "DQY", "NSY", "SCRL".
+  const bare = trimmed.replace(/[YSL]$/, "");
+  if (["NT", "NS", "DQ", "SCR", "DNF", "DNS"].includes(bare)) {
+    return { time: null, code: bare };
   }
   return { time: parseRaceTime(trimmed), code: null };
 }
@@ -136,6 +138,9 @@ function parseSdif(text: string): ParseReport {
   const swims: ParsedSwim[] = [];
   let meetName = "";
   let relays = 0;
+  // Splits follow the individual result they belong to. A DQ/NS has no swim
+  // row, and its G0 must not overwrite the previous swim's splits.
+  let acceptSplits = false;
 
   for (const rawLine of linesOf(text)) {
     const line = rawLine.replace(/\r$/, "");
@@ -153,10 +158,12 @@ function parseSdif(text: string): ParseReport {
     }
     if (code === "D0") {
       const swim = readD0(data, meetName, warnings);
+      acceptSplits = Boolean(swim);
       if (swim) swims.push(swim);
       continue;
     }
     if (code === "G0") {
+      if (!acceptSplits) continue;
       attachG0(data, swims, warnings);
     }
   }
@@ -184,11 +191,12 @@ function readD0(line: string, meetName: string, warnings: string[]): ParsedSwim 
     );
     return null;
   }
+  // Seed is an entry time, not a result. A DQ/NS whose only number is the
+  // seed must not become a swim.
   const slots = [
     { label: "finals", time: field(line, 116, 8), course: field(line, 124, 1), lane: field(line, 131, 2) },
     { label: "prelims", time: field(line, 98, 8), course: field(line, 106, 1), lane: field(line, 127, 2) },
     { label: "swim-off", time: field(line, 107, 8), course: field(line, 115, 1), lane: field(line, 127, 2) },
-    { label: "seed", time: field(line, 89, 8), course: field(line, 97, 1), lane: "" },
   ];
   let chosen: { label: string; time: number; course: string; lane: string } | null = null;
   let status: string | null = null;
@@ -290,6 +298,44 @@ function attachG0(line: string, swims: ParsedSwim[], warnings: string[]): void {
   target.splits = parsed;
 }
 
+/**
+ * Meet Manager HY3 result: the finish time and course sit at the front of E2
+ * (`E2F   59.03Y` or `E2F  348.24Y`), a status letter may follow (`YQ` DQ,
+ * `YR` no swim), and the swim date is MMDDYYYY near column 88. Backup times
+ * later on the line are not the result. Older hand-written fixtures put the
+ * event and one time on the E2 line instead; those fall through to lastHy3Time.
+ */
+function readRealHy3Result(line: string): { time: number | null; course: Course; code: string; date: string } | null {
+  const match = line.match(/^E2.\s*(\d{1,4}:\d{2}\.\d{2}|\d{1,4}\.\d{2})([YSLySl])([A-Za-z0-9]*)/);
+  if (!match) return null;
+  return {
+    time: parseRaceTime(match[1]!),
+    course: normalizeCourse(match[2], "SCY"),
+    code: (match[3] ?? "").toUpperCase(),
+    date: hy3ResultDate(line),
+  };
+}
+
+function hy3ResultDate(line: string): string {
+  const match = line.slice(80, 110).match(/(\d{2})(\d{2})(20\d{2})/);
+  if (!match) return "";
+  const month = Number(match[1]);
+  const day = Number(match[2]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return "";
+  return `${match[3]}-${match[1]}-${match[2]}`;
+}
+
+function hy3MeetName(line: string): string {
+  const body = line.slice(2, 128);
+  // The meet name is a 45-character field. A long name sits against the
+  // facility with no space ("Meet" + "Miwok"), so a double-space split would
+  // keep the facility. The field width does not.
+  const field = body.slice(0, 45).trim();
+  const wide = body.split(/\s{2,}/)[0]?.trim() ?? "";
+  if (field && wide.startsWith(field) && wide.length > field.length + 2) return field;
+  return wide || field;
+}
+
 function parseHy3(text: string): ParseReport {
   const warnings: string[] = [];
   const errors: string[] = [];
@@ -306,19 +352,28 @@ function parseHy3(text: string): ParseReport {
       }
     | null = null;
   let pendingEvent: { distance: number; stroke: Stroke; course: Course } | null = null;
+  // G1/H1 belong to the E2 just read. A rejected DQ must not donate its
+  // splits to the previous swim, or pop that swim when the DQ reason arrives.
+  let splitsOpen = false;
+
+  for (const rawLine of linesOf(text)) {
+    if (codeOf(rawLine) !== "B1") continue;
+    const name = hy3MeetName(rawLine.replace(/\r$/, ""));
+    if (name) meetName = name;
+  }
 
   for (const rawLine of linesOf(text)) {
     const line = rawLine.replace(/\r$/, "");
     if (line.trim().length < 2) continue;
     const code = codeOf(line);
     if (code === "B1") {
-      const body = line.slice(2, 128).trim();
-      meetName = body.split(/\s{2,}/)[0]?.trim() || meetName;
+      meetName = hy3MeetName(line) || meetName;
       continue;
     }
     if (code === "D1") {
       current = readHy3Swimmer(line);
       pendingEvent = null;
+      splitsOpen = false;
       continue;
     }
     if (code === "F1" || code === "F2" || code === "F3") {
@@ -332,18 +387,45 @@ function parseHy3(text: string): ParseReport {
     if (code === "E2") {
       if (!current) {
         warnings.push("Found a result record before any swimmer record.");
+        splitsOpen = false;
         continue;
       }
       const event = readHy3Event(line) ?? pendingEvent;
+      const real = readRealHy3Result(line);
+      const who = `${current.firstName} ${current.lastName}`.trim();
+      if (real) {
+        const scratched = real.time == null || real.code.includes("Q") || real.code.startsWith("R");
+        if (scratched || !event) {
+          splitsOpen = false;
+          if (!scratched) {
+            warnings.push(`Result for ${who} had no readable event. Expected a distance and stroke like 100A.`);
+          }
+          continue;
+        }
+        swims.push({
+          firstName: current.firstName,
+          lastName: current.lastName,
+          isMinor: current.isMinor,
+          age: current.age,
+          eventName: eventTitle(event.distance, event.stroke, real.course),
+          distance: event.distance,
+          stroke: event.stroke,
+          course: real.course,
+          timeInSeconds: real.time!,
+          splits: [],
+          meetName,
+          date: real.date,
+        });
+        pendingEvent = event;
+        splitsOpen = true;
+        continue;
+      }
       const time = lastHy3Time(line);
       if (!event || time == null) {
-        const who = current ? `${current.firstName} ${current.lastName}`.trim() : "a swimmer";
+        splitsOpen = false;
         warnings.push(
           `Result for ${who} had no readable time. Expected a time like 58.42 or 1:02.15.`
         );
-        continue;
-      }
-      if (/\b(DQ|NS|SCR|DNF|DNS)\b/.test(line.slice(2).toUpperCase()) && time == null) {
         continue;
       }
       swims.push({
@@ -361,9 +443,11 @@ function parseHy3(text: string): ParseReport {
         date: "",
       });
       pendingEvent = event;
+      splitsOpen = true;
       continue;
     }
     if (code === "G1") {
+      if (!splitsOpen) continue;
       const times = hy3Times(line);
       const latest = swims[swims.length - 1];
       if (!latest || !times.length) continue;
@@ -377,7 +461,9 @@ function parseHy3(text: string): ParseReport {
       continue;
     }
     if (code === "H1") {
+      if (!splitsOpen) continue;
       const removed = swims.pop();
+      splitsOpen = false;
       if (removed) {
         warnings.push(
           `Skipped ${removed.firstName} ${removed.lastName} (${removed.eventName}) because the file marked it DQ.`

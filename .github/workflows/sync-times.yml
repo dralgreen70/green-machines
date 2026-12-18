@@ -6,6 +6,11 @@ on:
     - cron: '0 0 * * 1'
   workflow_dispatch: # Allow manual trigger
 
+# Pulls new meet results from public LSC sites (Pacific Swimming Hy-Tek zips
+# and North Texas Swimming result PDFs). The old USA Swimming Data Hub
+# scraper is `npm run sync:usas` and is not run here: that site now requires
+# a login, and this job does not install Playwright.
+
 jobs:
   sync:
     runs-on: ubuntu-latest
@@ -34,9 +39,6 @@ jobs:
       - name: Validate Postgres DATABASE_URL
         id: validate-database-url
         run: npm run db:check-url
-
-      - name: Install Playwright browsers
-        run: npx playwright install chromium --with-deps
 
       - name: Generate Prisma client
         run: npx prisma generate

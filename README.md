@@ -35,6 +35,23 @@ psql "$DATABASE_URL" -f prisma/migrations/20261218120000_race_studio_v2/migratio
 That migration is idempotent (`IF NOT EXISTS`). Run it before the next weekly sync:
 the sync reads every `Swimmer` column and fails until the new columns exist.
 
+## Weekly results sync
+
+`npm run sync` reads public 2026+ meet results for roster swimmers: Hy-Tek
+zips from [Pacific Swimming](https://www.pacswim.org/swim-meet-results) and
+result PDFs from [North Texas Swimming](https://www.ntswim.org/). Swims we
+already have are skipped, and splits are added when the new file has them
+and the stored swim does not. See `docs/lsc-sync.md`.
+
+`npm run sync:usas` is the old USA Swimming Data Hub scraper. That search now
+requires a login, so the weekly GitHub Action does not run it.
+
+Check a live pull without a database:
+
+```bash
+npx tsx scripts/sync-lsc.ts --dry-run --swimmers "Madyson Green,Lilly Green,Sydney Steiger"
+```
+
 ## Parent uploads
 
 Families add a meet at `/upload` by dropping in the results file the meet
