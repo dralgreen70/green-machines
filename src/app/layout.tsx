@@ -51,6 +51,12 @@ export default function RootLayout({
                 Race Studio
               </Link>
               <Link
+                href="/recap"
+                className="hover:text-green-200 transition-colors"
+              >
+                Recaps
+              </Link>
+              <Link
                 href="/admin"
                 className="hover:text-green-200 transition-colors"
               >

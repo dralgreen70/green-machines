@@ -4,7 +4,7 @@ import { projectRace, raceEntries, type Projection } from "../project";
 import { formatGap, timeAtDistance, type RankedSwimmer } from "../timing";
 import type { RaceModel } from "../types";
 import { blendBox, followCamera, type WorldBox } from "./camera";
-import { poseFor } from "./pose";
+import { hash01, poseFor } from "./pose";
 import { drawRaceScene, roundRect } from "./scene";
 import { buildTimeline, type Timeline } from "./timeline";
 import { View } from "./view";
@@ -14,8 +14,8 @@ export const DESIGN_W = 1080;
 export const DESIGN_H = 1920;
 
 const MEDALS = ["#facc15", "#e2e8f0", "#f59e0b"];
-const FONT = "system-ui, -apple-system, 'Segoe UI', sans-serif";
-const MONO = "ui-monospace, 'SF Mono', Menlo, monospace";
+export const FONT = "system-ui, -apple-system, 'Segoe UI', sans-serif";
+export const MONO = "ui-monospace, 'SF Mono', Menlo, monospace";
 
 export interface Broadcast {
   model: RaceModel;
@@ -27,9 +27,18 @@ export interface Broadcast {
   walls: Array<{ distance: number; time: number; laneIndex: number; name: string }>;
   /** Race seconds of every real finish, fastest first. */
   finishes: Array<{ laneIndex: number; time: number; name: string; color: string }>;
+  /** One swimmer (usually racing a ghost of themself): no places or medals. */
+  solo: boolean;
 }
 
-export function prepareBroadcast(model: RaceModel, speed: number): Broadcast {
+export interface BroadcastOptions {
+  /** Shorter intro, results hold, and race length, for highlight reels. */
+  intro?: number;
+  outro?: number;
+  maxRaceSeconds?: number;
+}
+
+export function prepareBroadcast(model: RaceModel, speed: number, options: BroadcastOptions = {}): Broadcast {
   const entries = raceEntries(model);
   const projection = projectRace(model, 0);
   const poolLength = poolLengthFor(model.course);
@@ -58,7 +67,8 @@ export function prepareBroadcast(model: RaceModel, speed: number): Broadcast {
   return {
     model,
     entries,
-    timeline: buildTimeline(duration, finishes[0]?.time ?? null, speed),
+    timeline: buildTimeline(duration, finishes[0]?.time ?? null, speed, options),
+    solo: entries.length === 1,
     duration,
     poolLength,
     walls,
@@ -66,16 +76,16 @@ export function prepareBroadcast(model: RaceModel, speed: number): Broadcast {
   };
 }
 
-function setSpacing(ctx: CanvasRenderingContext2D, px: number): void {
+export function setSpacing(ctx: CanvasRenderingContext2D, px: number): void {
   const c = ctx as CanvasRenderingContext2D & { letterSpacing?: string };
   if ("letterSpacing" in c) c.letterSpacing = `${px}px`;
 }
 
-function clamp01(v: number): number {
+export function clamp01(v: number): number {
   return Math.max(0, Math.min(1, v));
 }
 
-function easeOut(t: number): number {
+export function easeOut(t: number): number {
   const k = clamp01(t);
   return 1 - Math.pow(1 - k, 3);
 }
@@ -143,7 +153,7 @@ export function drawBroadcastFrame(ctx: CanvasRenderingContext2D, b: Broadcast, 
     poolLength: b.poolLength,
     course: b.model.course,
     waterTime: v,
-    places: finishedPlaces,
+    places: b.solo ? new Map() : finishedPlaces,
   });
 
   // Slow-motion vignette.
@@ -160,10 +170,11 @@ export function drawBroadcastFrame(ctx: CanvasRenderingContext2D, b: Broadcast, 
   if (inIntro) drawIntro(ctx, b, v);
   else if (v < timeline.raceEndsAt + 0.5) {
     drawSplitToast(ctx, b, raceTime);
-    drawBoard(ctx, projection);
+    drawBoard(ctx, projection, 1, b.solo);
   } else {
-    drawBoard(ctx, projection, 1 - easeOut((v - timeline.raceEndsAt - 0.5) / 0.4));
+    drawBoard(ctx, projection, 1 - easeOut((v - timeline.raceEndsAt - 0.5) / 0.4), b.solo);
     drawResults(ctx, b, v - timeline.raceEndsAt - 0.5);
+    drawConfetti(ctx, b, v - timeline.raceEndsAt - 0.5);
   }
 
   // Start flash.
@@ -246,7 +257,9 @@ function drawHeader(ctx: CanvasRenderingContext2D, b: Broadcast, raceTime: numbe
   ctx.fillStyle = "#f8fafc";
   ctx.font = `800 72px ${MONO}`;
   ctx.textAlign = "center";
-  ctx.fillText(formatTime(Math.min(raceTime, b.duration)), 874, 150);
+  // Solo races stop the clock at the swimmer's touch, like a scoreboard.
+  const stopAt = b.solo && b.finishes[0] ? b.finishes[0].time : b.duration;
+  ctx.fillText(formatTime(Math.min(raceTime, stopAt)), 874, 150);
   ctx.textAlign = "left";
 }
 
@@ -255,7 +268,13 @@ function drawIntro(ctx: CanvasRenderingContext2D, b: Broadcast, v: number): void
   const appear = easeOut(v / 0.6);
   const leave = clamp01((v - (intro - 1.25)) / 0.35);
   const alpha = appear * (1 - leave);
-  const rows = b.entries;
+  const ghostRows = b.model.ghosts
+    .filter((g) => g.mode === "past-self" || g.mode === "target" || g.mode === "swimmer")
+    .map((g) => ({ lane: (g.laneIndex ?? 0) + 1, name: g.label, color: "#e2e8f0", ghost: true, time: g.timeInSeconds }));
+  const rows = [
+    ...b.entries.map((e) => ({ lane: e.lane, name: e.name, color: e.color, ghost: false, time: 0 })),
+    ...ghostRows,
+  ].slice(0, 8);
   if (alpha > 0.01 && rows.length) {
     ctx.save();
     ctx.globalAlpha = alpha;
@@ -285,10 +304,16 @@ function drawIntro(ctx: CanvasRenderingContext2D, b: Broadcast, v: number): void
       ctx.fill();
       ctx.fillStyle = "#94a3b8";
       ctx.font = `800 30px ${FONT}`;
-      ctx.fillText(`LANE ${row.lane}`, 150, ry + 48);
-      ctx.fillStyle = "#f8fafc";
-      ctx.font = `900 40px ${FONT}`;
-      ctx.fillText(row.name.toUpperCase(), 330, ry + 50, 600);
+      ctx.fillText(row.ghost ? "GHOST" : `LANE ${row.lane}`, 150, ry + 48);
+      ctx.fillStyle = row.ghost ? "#cbd5e1" : "#f8fafc";
+      ctx.font = row.ghost ? `800 34px ${FONT}` : `900 40px ${FONT}`;
+      ctx.fillText(row.ghost ? row.name : row.name.toUpperCase(), 330, ry + 50, row.ghost ? 400 : 600);
+      if (row.ghost) {
+        ctx.textAlign = "right";
+        ctx.font = `800 34px ${MONO}`;
+        ctx.fillText(formatTime(row.time), DESIGN_W - 150, ry + 50);
+        ctx.textAlign = "left";
+      }
       ctx.restore();
     });
     ctx.restore();
@@ -324,7 +349,7 @@ function drawSplitToast(ctx: CanvasRenderingContext2D, b: Broadcast, raceTime: n
   ctx.save();
   ctx.globalAlpha = show;
   const y = 340 - (1 - show) * 30;
-  const text = final ? "WINNER" : `${wall.distance}${unit(b)} SPLIT`;
+  const text = final ? (b.solo ? "FINISH" : "WINNER") : `${wall.distance}${unit(b)} SPLIT`;
   ctx.fillStyle = final ? "rgba(250,204,21,0.95)" : "rgba(16,185,129,0.95)";
   roundRect(ctx, 56, y, 968, 96, 30);
   ctx.fill();
@@ -342,7 +367,7 @@ function drawSplitToast(ctx: CanvasRenderingContext2D, b: Broadcast, raceTime: n
   ctx.restore();
 }
 
-function drawBoard(ctx: CanvasRenderingContext2D, projection: Projection, alpha = 1): void {
+function drawBoard(ctx: CanvasRenderingContext2D, projection: Projection, alpha = 1, solo = false): void {
   if (alpha <= 0.01) return;
   const rows = projection.standings.slice(0, 6);
   if (!rows.length) return;
@@ -358,16 +383,18 @@ function drawBoard(ctx: CanvasRenderingContext2D, projection: Projection, alpha 
   rows.forEach((row, i) => {
     const ry = y + 24 + i * rowH;
     const cy = ry + rowH / 2;
-    const medal = row.finished ? MEDALS[row.place - 1] : undefined;
-    ctx.fillStyle = medal ?? "rgba(255,255,255,0.1)";
+    const medal = row.finished && !solo ? MEDALS[row.place - 1] : undefined;
+    ctx.fillStyle = solo ? row.color : (medal ?? "rgba(255,255,255,0.1)");
     ctx.beginPath();
-    ctx.arc(96, cy, 26, 0, Math.PI * 2);
+    ctx.arc(96, cy, solo ? 14 : 26, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = medal ? "#0f172a" : "#f8fafc";
-    ctx.font = `900 30px ${FONT}`;
-    ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(String(row.place), 96, cy + 1);
+    if (!solo) {
+      ctx.fillStyle = medal ? "#0f172a" : "#f8fafc";
+      ctx.font = `900 30px ${FONT}`;
+      ctx.textAlign = "center";
+      ctx.fillText(String(row.place), 96, cy + 1);
+    }
     ctx.fillStyle = row.color;
     roundRect(ctx, 140, cy - 22, 10, 44, 5);
     ctx.fill();
@@ -381,7 +408,8 @@ function drawBoard(ctx: CanvasRenderingContext2D, projection: Projection, alpha 
     ctx.textAlign = "right";
     ctx.font = `800 36px ${MONO}`;
     ctx.fillStyle = row.finished ? (row.place === 1 ? "#facc15" : "#f8fafc") : row.place === 1 ? "#6ee7b7" : "#e2e8f0";
-    ctx.fillText(row.finished ? formatTime(row.timeInSeconds) : formatGap(row.gapSeconds, row.place), 1000, cy + 1);
+    const live = solo ? "" : formatGap(row.gapSeconds, row.place);
+    ctx.fillText(row.finished ? formatTime(row.timeInSeconds) : live, 1000, cy + 1);
   });
   if (deltas.length) {
     const dy = y + 24 + rows.length * rowH + 8;
@@ -453,7 +481,7 @@ function drawResults(ctx: CanvasRenderingContext2D, b: Broadcast, age: number): 
   ctx.font = `900 34px ${FONT}`;
   setSpacing(ctx, 8);
   ctx.textAlign = "left";
-  ctx.fillText("FINAL RESULTS", 90, y + 90);
+  ctx.fillText(b.solo ? "FINAL TIME" : "FINAL RESULTS", 90, y + 90);
   setSpacing(ctx, 0);
   rows.forEach((row, i) => {
     const ry = y + 130 + i * rowH;
@@ -461,8 +489,8 @@ function drawResults(ctx: CanvasRenderingContext2D, b: Broadcast, age: number): 
     ctx.save();
     ctx.globalAlpha = show * pop;
     ctx.translate((1 - pop) * 80, 0);
-    const medal = MEDALS[row.place - 1];
-    ctx.fillStyle = medal ?? "rgba(255,255,255,0.12)";
+    const medal = b.solo ? undefined : MEDALS[row.place - 1];
+    ctx.fillStyle = b.solo ? row.color : (medal ?? "rgba(255,255,255,0.12)");
     ctx.beginPath();
     ctx.arc(112, ry + 46, 36, 0, Math.PI * 2);
     ctx.fill();
@@ -470,7 +498,7 @@ function drawResults(ctx: CanvasRenderingContext2D, b: Broadcast, age: number): 
     ctx.font = `900 40px ${FONT}`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(String(row.place), 112, ry + 48);
+    ctx.fillText(b.solo ? (row.badge?.good ? "★" : "✓") : String(row.place), 112, ry + 48);
     ctx.textAlign = "left";
     ctx.fillStyle = row.color;
     roundRect(ctx, 170, ry + 14, 10, 64, 5);
@@ -494,6 +522,31 @@ function drawResults(ctx: CanvasRenderingContext2D, b: Broadcast, age: number): 
     ctx.restore();
   });
   ctx.textBaseline = "alphabetic";
+  ctx.restore();
+}
+
+const CONFETTI = ["#facc15", "#22c55e", "#38bdf8", "#f472b6", "#f8fafc", "#fb923c"];
+
+function drawConfetti(ctx: CanvasRenderingContext2D, b: Broadcast, age: number): void {
+  if (age < 0.2 || age > 4) return;
+  if (!resultRows(b).some((row) => row.badge?.good)) return;
+  const t = age - 0.2;
+  ctx.save();
+  for (let i = 0; i < 90; i += 1) {
+    const r1 = hash01(i, 1);
+    const r2 = hash01(i, 2);
+    const r3 = hash01(i, 3);
+    const x = DESIGN_W * r1 + Math.sin(t * (2 + r2 * 3) + i) * 40;
+    const y = -60 + t * (380 + r2 * 420) + 30 * t * t - r3 * 400;
+    if (y < -40 || y > DESIGN_H) continue;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(t * (3 + r3 * 6) + i);
+    ctx.globalAlpha = Math.min(1, (4 - age) / 0.8);
+    ctx.fillStyle = CONFETTI[i % CONFETTI.length]!;
+    ctx.fillRect(-9, -4, 18, 8);
+    ctx.restore();
+  }
   ctx.restore();
 }
 

@@ -13,7 +13,7 @@
     "db:reset": "prisma migrate reset",
     "db:check-url": "tsx scripts/check-database-url.ts",
     "sync": "tsx scripts/sync-times.ts",
-    "test": "node --import tsx --test scripts/database-url.test.ts src/lib/race/*.test.ts",
+    "test": "node --import tsx --test scripts/database-url.test.ts src/lib/race/*.test.ts src/lib/recap/*.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "prisma": {

@@ -30,10 +30,18 @@ describe("broadcast timeline", () => {
   });
 
   it("speeds up long races so the clip stays shareable", () => {
-    const t = buildTimeline(1000, 990, 1);
+    const t = buildTimeline(1000, null, 1);
     assert.ok(t.speed > 1);
     assert.ok(t.raceEndsAt - t.intro <= MAX_RACE_VIDEO_SECONDS + 1e-6);
-    assert.equal(t.slow, null);
+    // The finish still gets slow motion, even when the race is sped up.
+    assert.ok(buildTimeline(1000, 990, 1).slow);
+  });
+
+  it("accepts a shorter intro, hold, and race cap for reels", () => {
+    const t = buildTimeline(60, 58, 1, { intro: 1.5, outro: 3, maxRaceSeconds: 15 });
+    assert.equal(t.intro, 1.5);
+    assert.equal(t.total - t.raceEndsAt, 3);
+    assert.equal(t.speed, 4);
   });
 });
 

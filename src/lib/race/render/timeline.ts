@@ -29,14 +29,16 @@ export const MAX_RACE_VIDEO_SECONDS = 75;
 export function buildTimeline(
   duration: number,
   firstFinish: number | null,
-  requestedSpeed: number
+  requestedSpeed: number,
+  options: { intro?: number; outro?: number; maxRaceSeconds?: number } = {}
 ): Timeline {
   const race = Math.max(0.1, duration);
+  const maxRace = options.maxRaceSeconds ?? MAX_RACE_VIDEO_SECONDS;
   let speed = requestedSpeed > 0 ? requestedSpeed : 1;
-  if (race / speed > MAX_RACE_VIDEO_SECONDS) speed = race / MAX_RACE_VIDEO_SECONDS;
+  if (race / speed > maxRace) speed = race / maxRace;
 
   let slow: Timeline["slow"] = null;
-  if (firstFinish != null && firstFinish > 1.5 && speed <= 3) {
+  if (firstFinish != null && firstFinish > 1.5) {
     const from = Math.max(0, firstFinish - 1.1);
     const to = Math.min(race, firstFinish + 0.45);
     if (to > from) slow = { from, to, rate: SLOW_RATE };
@@ -46,14 +48,15 @@ export function buildTimeline(
   const b = slow ? (slow.to - slow.from) / slow.rate : 0;
   const c = slow ? (race - slow.to) / speed : 0;
   const raceVideo = a + b + c;
-  const intro = INTRO_SECONDS;
+  const intro = options.intro ?? INTRO_SECONDS;
+  const outro = options.outro ?? OUTRO_SECONDS;
   const raceEndsAt = intro + raceVideo;
 
   return {
     intro,
-    outro: OUTRO_SECONDS,
+    outro,
     raceEndsAt,
-    total: raceEndsAt + OUTRO_SECONDS,
+    total: raceEndsAt + outro,
     speed,
     slow,
     raceTimeAt(video: number) {
