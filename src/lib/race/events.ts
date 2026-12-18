@@ -16,7 +16,12 @@ export function parseRaceTime(input: string): number | null {
   if (!raw) return null;
   raw = raw.replace(/^X/, "").replace(/\s*[YSL]$/, "").trim();
   if (["NT", "NS", "DQ", "SCR", "DNF", "DNS"].includes(raw)) return null;
-  if (!/^(\d{1,3}:)?\d{1,2}(\.\d{1,2})?$/.test(raw)) return null;
+  // 58.42, 1:02.15, or Hy-Tek total seconds (129.71 = 2:09.71, 348.24 = 5:48.24).
+  // A bare 100 is a distance, not a time, so three-digit numbers need a decimal.
+  const clock = /^(\d{1,3}):(\d{1,2})(\.\d{1,2})?$/;
+  const short = /^(\d{1,2})(\.\d{1,2})?$/;
+  const totalSeconds = /^(\d{3,4}\.\d{1,2})$/;
+  if (!clock.test(raw) && !short.test(raw) && !totalSeconds.test(raw)) return null;
   const value = parseTimeToSeconds(raw);
   if (!Number.isFinite(value) || value <= 0 || value > 60 * 60) return null;
   return Math.round(value * 100) / 100;

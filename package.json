@@ -12,8 +12,9 @@
     "db:seed": "tsx prisma/seed.ts",
     "db:reset": "prisma migrate reset",
     "db:check-url": "tsx scripts/check-database-url.ts",
-    "sync": "tsx scripts/sync-times.ts",
-    "test": "node --import tsx --test scripts/database-url.test.ts src/lib/race/*.test.ts src/lib/recap/*.test.ts src/lib/uploads/*.test.ts src/lib/auth/*.test.ts",
+    "sync": "tsx scripts/sync-lsc.ts",
+    "sync:usas": "tsx scripts/sync-times.ts",
+    "test": "node --import tsx --test scripts/database-url.test.ts scripts/lsc/*.test.ts src/lib/race/*.test.ts src/lib/recap/*.test.ts src/lib/uploads/*.test.ts src/lib/auth/*.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "prisma": {
@@ -30,7 +31,8 @@
     "prisma": "^6.19.2",
     "react": "19.1.0",
     "react-dom": "19.1.0",
-    "recharts": "^3.7.0"
+    "recharts": "^3.7.0",
+    "unpdf": "^3.1.0"
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3",
