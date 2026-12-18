@@ -47,7 +47,7 @@ function broadcastJob(b: Broadcast, requested: number): VideoJob {
     draw: (ctx, width, height, videoTime) => drawBroadcastFrame(ctx, b, { width, height, videoTime }),
     soundtrack: () => renderSoundtrack(b),
     posterTime: b.timeline.raceEndsAt + 3,
-    basename: "green-machines-race",
+    basename: "lanereel-race",
     note: speedNote(b, requested),
   };
 }

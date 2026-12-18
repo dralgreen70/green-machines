@@ -1,4 +1,6 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# LaneReel
+
+Every swim, replayed: broadcast-style race replays, meet recaps and highlight reels for swim families. Started as The Green Machines, a family swim-times site (now at `/swimmers`).
 
 ## Getting Started
 

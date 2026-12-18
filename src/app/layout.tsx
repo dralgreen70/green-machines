@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import Link from "next/link";
 import "./globals.css";
+import { LogoMark, Wordmark } from "@/components/brand/Logo";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -14,10 +15,19 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "The Green Machines | Competitive Swimming",
+  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "https://green-machines.vercel.app"),
+  title: "LaneReel | Every swim, replayed",
   description:
-    "Track times, view progressions, and race against the clock with The Green Machines swim team.",
+    "Turn your swimmer's meet times into broadcast-style race replays. Race their last best, see every drop, and share a reel with the family.",
+  applicationName: "LaneReel",
+  openGraph: { siteName: "LaneReel", type: "website" },
 };
+
+const NAV = [
+  { href: "/race", label: "Race Studio", short: "Race" },
+  { href: "/recap", label: "Recaps" },
+  { href: "/upload", label: "Add a meet", short: "Upload" },
+];
 
 export default function RootLayout({
   children,
@@ -26,61 +36,46 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body
-        className={`${geistSans.variable} ${geistMono.variable} antialiased`}
-      >
-        <nav className="bg-green-700 text-white shadow-lg sticky top-0 z-50">
-          <div className="max-w-7xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
-            <Link href="/" className="flex items-center gap-2">
-              <span className="text-2xl">🏊</span>
-              <span className="font-bold text-lg leading-tight tracking-tight sm:text-xl">
-                The Green Machines
-              </span>
+      <body className={`${geistSans.variable} ${geistMono.variable} antialiased`}>
+        <nav className="sticky top-0 z-50 border-b border-slate-800 bg-slate-950/90 text-white backdrop-blur">
+          <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3">
+            <Link href="/" className="flex items-center gap-2" aria-label="LaneReel home">
+              <LogoMark className="h-8 w-8" />
+              <Wordmark className="text-xl sm:text-2xl" />
             </Link>
-            <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-sm font-medium sm:gap-x-4">
-              <Link
-                href="/"
-                className="hidden hover:text-green-200 transition-colors sm:inline"
-              >
-                Home
-              </Link>
-              <Link
-                href="/race"
-                className="hover:text-green-200 transition-colors"
-              >
-                <span className="sm:hidden">Race</span>
-                <span className="hidden sm:inline">Race Studio</span>
-              </Link>
-              <Link
-                href="/recap"
-                className="hover:text-green-200 transition-colors"
-              >
-                Recaps
-              </Link>
-              <Link
-                href="/upload"
-                className="hover:text-green-200 transition-colors"
-              >
-                Upload
-              </Link>
-              <Link
-                href="/admin"
-                className="hover:text-green-200 transition-colors"
-              >
-                Admin
-              </Link>
+            <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1 text-sm font-semibold sm:gap-x-6">
+              {NAV.map((item) => (
+                <Link key={item.href} href={item.href} className="text-slate-300 transition-colors hover:text-white">
+                  {item.short ? (
+                    <>
+                      <span className="sm:hidden">{item.short}</span>
+                      <span className="hidden sm:inline">{item.label}</span>
+                    </>
+                  ) : (
+                    item.label
+                  )}
+                </Link>
+              ))}
             </div>
           </div>
         </nav>
         {children}
-        <footer className="bg-green-800 text-green-100 py-8 mt-16">
-          <div className="max-w-7xl mx-auto px-4 text-center text-sm">
-            <p className="font-semibold text-lg mb-1">
-              🏊 The Green Machines
-            </p>
-            <p className="text-green-300">
-              Making waves, one race at a time.
-            </p>
+        <footer className="border-t border-slate-800 bg-slate-950 py-10 text-slate-400">
+          <div className="mx-auto flex max-w-6xl flex-col gap-6 px-4 text-sm sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <Link href="/" className="flex items-center gap-2 text-white">
+                <LogoMark className="h-6 w-6" />
+                <Wordmark className="text-lg" />
+              </Link>
+              <p className="mt-1">Every swim, replayed.</p>
+            </div>
+            <div className="flex flex-wrap gap-x-5 gap-y-2">
+              <Link href="/race" className="hover:text-white">Race Studio</Link>
+              <Link href="/recap" className="hover:text-white">Recaps</Link>
+              <Link href="/upload" className="hover:text-white">Add a meet</Link>
+              <Link href="/swimmers" className="hover:text-white">Where it started: The Green Machines</Link>
+              <Link href="/admin" className="hover:text-white">Admin</Link>
+            </div>
           </div>
         </footer>
       </body>

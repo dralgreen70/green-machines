@@ -209,7 +209,7 @@ export function sanitizeShare(input: unknown): ShareSetup | { error: string } {
       text:
         typeof watermarkRaw.text === "string" && watermarkRaw.text.trim()
           ? watermarkRaw.text.trim().slice(0, 40)
-          : "The Green Machines",
+          : "LaneReel",
     },
   };
 }

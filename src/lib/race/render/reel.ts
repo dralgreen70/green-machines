@@ -66,7 +66,7 @@ export function prepareReel(
   swimmer: RecapSwimmer,
   meet: MeetRecap,
   chosen: RecapSwim[],
-  watermark: RaceModel["watermark"] = { enabled: true, text: "The Green Machines" }
+  watermark: RaceModel["watermark"] = { enabled: true, text: "LaneReel" }
 ): Reel {
   let at = TITLE_SECONDS;
   const segments: ReelSegment[] = chosen.filter(raceable).map((swim) => {

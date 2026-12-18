@@ -6,7 +6,7 @@ import { meetDates } from "@/lib/recap/recap";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Meet Recaps | The Green Machines",
+  title: "Meet Recaps | LaneReel",
   description: "Every meet, swim by swim: new best times, seconds dropped, and a highlight reel to share.",
 };
 

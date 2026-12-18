@@ -195,7 +195,7 @@ export const RECAP_COLOR = "#22c55e";
 export function raceModelFor(
   swimmer: RecapSwimmer,
   swim: RecapSwim,
-  watermark: RaceModel["watermark"] = { enabled: true, text: "The Green Machines" }
+  watermark: RaceModel["watermark"] = { enabled: true, text: "LaneReel" }
 ): RaceModel {
   const info = eventInfo(swim.time);
   const lanes = Array.from({ length: 10 }, (_, index) => emptyLane(index, info.course));

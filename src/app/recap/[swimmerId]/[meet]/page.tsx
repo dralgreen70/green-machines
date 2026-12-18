@@ -19,14 +19,14 @@ async function load(params: Promise<Params>) {
 
 export async function generateMetadata({ params }: { params: Promise<Params> }): Promise<Metadata> {
   const found = await load(params);
-  if (!found) return { title: "Meet recap | The Green Machines" };
+  if (!found) return { title: "Meet recap | LaneReel" };
   const { displayName, recap } = found;
   const summary =
     recap.bests > 0
       ? `${recap.bests} new best ${recap.bests === 1 ? "time" : "times"}, ${recap.totalDrop.toFixed(2)} seconds dropped.`
       : `${recap.swims.length} swims.`;
   return {
-    title: `${displayName} at ${recap.meetName} | The Green Machines`,
+    title: `${displayName} at ${recap.meetName} | LaneReel`,
     description: `${displayName}'s meet recap: ${summary}`,
   };
 }

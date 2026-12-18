@@ -277,7 +277,7 @@ async function processPendingRequests() {
 }
 
 async function main() {
-  console.log(`\n🏊 The Green Machines Time Sync`);
+  console.log(`\n🏊 LaneReel Time Sync`);
   console.log(`Started: ${new Date().toISOString()}\n`);
 
   try {

@@ -73,7 +73,7 @@ function initialModel(): RaceModel {
     lanes: Array.from({ length: NUM_LANES }, (_, index) => emptyLane(index)),
     ghosts: [],
     revealFullNames: false,
-    watermark: { enabled: true, text: "The Green Machines" },
+    watermark: { enabled: true, text: "LaneReel" },
   };
 }
 
@@ -121,7 +121,7 @@ export default function RaceStudio() {
   const [course, setCourse] = useState<Course>("SCY");
   const [reveal, setReveal] = useState(false);
   const [watermarkOn, setWatermarkOn] = useState(true);
-  const [watermarkText, setWatermarkText] = useState("The Green Machines");
+  const [watermarkText, setWatermarkText] = useState("LaneReel");
   const [roster, setRoster] = useState<RosterSwimmer[]>([]);
   const [rosterNote, setRosterNote] = useState("");
   const [timesCache, setTimesCache] = useState<Record<number, ApiTime[]>>({});
@@ -171,7 +171,7 @@ export default function RaceStudio() {
       revealFullNames: reveal,
       watermark: {
         enabled: watermarkOn,
-        text: watermarkText.trim() || "The Green Machines",
+        text: watermarkText.trim() || "LaneReel",
       },
     }),
     [heatName, course, lanes, ghosts, reveal, watermarkOn, watermarkText]
@@ -623,7 +623,7 @@ export default function RaceStudio() {
         <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
           <div>
             <p className="text-sm font-semibold uppercase tracking-[0.2em] text-green-700">
-              The Green Machines
+              LaneReel
             </p>
             <h1 className="text-4xl font-extrabold text-slate-900">Race Studio</h1>
             <p className="mt-1 max-w-2xl text-slate-500">
