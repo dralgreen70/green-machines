@@ -1,11 +1,18 @@
 import { PrismaClient } from "@prisma/client";
 import { chromium } from "playwright";
+import { readDatabaseUrlFromEnv } from "./database-url";
 import {
   scrapeWithPage,
   getSwimYear,
   type ScrapedTime,
   type ScrapeOptions,
 } from "./scraper";
+
+const databaseUrl = readDatabaseUrlFromEnv();
+if (!databaseUrl.ok) {
+  console.error(databaseUrl.message);
+  process.exit(1);
+}
 
 const prisma = new PrismaClient();
 

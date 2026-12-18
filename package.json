@@ -11,7 +11,10 @@
     "db:migrate": "prisma migrate dev",
     "db:seed": "tsx prisma/seed.ts",
     "db:reset": "prisma migrate reset",
-    "sync": "tsx scripts/sync-times.ts"
+    "db:check-url": "tsx scripts/check-database-url.ts",
+    "sync": "tsx scripts/sync-times.ts",
+    "test": "tsx --test scripts/database-url.test.ts",
+    "typecheck": "tsc --noEmit"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
