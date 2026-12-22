@@ -54,7 +54,7 @@ export default async function SwimmerProfile({ params }: { params: Promise<{ id:
                 {!hidden && (
                   <ShareLink
                     path={`/follow/${found.swimmer.id}`}
-                    text={`Follow ${found.displayName} on LaneReel:`}
+                    text={`Join ${found.displayName} on LaneReel and set up your own swim profile:`}
                     label="Invite friends"
                     strong={false}
                   />

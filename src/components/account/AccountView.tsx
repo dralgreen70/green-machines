@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { safeDisplayName } from "@/lib/race/privacy";
 import FavoriteButton from "./FavoriteButton";
 import InviteLink from "./InviteLink";
+import InvitePanel from "./InvitePanel";
 import ShareLink from "./ShareLink";
 import FindSwimmers, { cardDetail, type Card } from "./FindSwimmers";
 
@@ -242,30 +243,14 @@ export default function AccountView() {
                 </div>
               </div>
               <div className="mt-4 border-t border-slate-800 pt-4">
-                {!s.hidden && (
-                  <div className="mb-5">
-                    <ShareLink
-                      path={`/follow/${s.id}`}
-                      text={`Follow ${safeDisplayName(s.firstName, s.lastName)} on LaneReel:`}
-                      label="Invite friends"
-                    />
-                    <p className="mt-1.5 text-sm text-slate-400">
-                      One link for everyone, good for group chats. Friends can follow, but can&apos;t change anything.
-                    </p>
-                  </div>
-                )}
-                {invite ? (
-                  <InviteLink code={invite.code} expiresAt={invite.expiresAt} swimmer={safeDisplayName(s.firstName, s.lastName)} />
-                ) : (
-                  <button
-                    type="button"
-                    disabled={busy !== ""}
-                    onClick={() => void makeInvite(s.id)}
-                    className="text-sm font-bold text-emerald-300 underline disabled:opacity-60"
-                  >
-                    {busy === `invite-${s.id}` ? "Making a code…" : `Add a manager (${s.firstName} or another parent)`}
-                  </button>
-                )}
+                <InvitePanel
+                  swimmerId={s.id}
+                  displayName={safeDisplayName(s.firstName, s.lastName)}
+                  hidden={s.hidden}
+                  invite={invite}
+                  busy={busy !== ""}
+                  onMakeInvite={() => void makeInvite(s.id)}
+                />
                 <button
                   type="button"
                   disabled={busy !== ""}
@@ -299,6 +284,14 @@ export default function AccountView() {
             </div>
           );
         })}
+      </section>
+
+      <section className={`mt-4 flex flex-wrap items-center justify-between gap-3 ${card}`}>
+        <div className="min-w-0 flex-1 basis-52">
+          <h2 className="text-lg font-extrabold">Invite anyone to LaneReel</h2>
+          <p className="mt-1 text-sm text-slate-400">A plain sign-up link for any swimmer, parent or team.</p>
+        </div>
+        <ShareLink path="/invite" text="Track your swim times and race your old self in 3D on LaneReel:" label="Share LaneReel" strong={false} />
       </section>
 
       <section className={`mt-4 ${card}`}>
