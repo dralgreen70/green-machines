@@ -13,7 +13,19 @@ interface MySwimmer {
   parents: number;
 }
 
+interface Match {
+  id: number;
+  displayName: string;
+  times: number;
+  lastMeet: { name: string; date: string } | null;
+  hasParent: boolean;
+}
+
 interface Account {
+  /** Swimmers this parent asked for, not approved yet. */
+  waiting: Array<{ id: number; displayName: string }>;
+  /** Admins only: parents waiting for an answer. */
+  approvals: Array<{ id: number; email: string; typed: string; swimmer: string; times: number }>;
   email: string;
   isAdmin: boolean;
   swimmers: MySwimmer[];
@@ -39,6 +51,7 @@ export default function AccountView() {
   const [notice, setNotice] = useState("");
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
+  const [matches, setMatches] = useState<Match[] | null>(null);
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState("");
   const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
@@ -76,6 +89,40 @@ export default function AccountView() {
     return true;
   };
 
+  /** Look the swimmer up, or act on what the lookup found. */
+  const addSwimmer = async (choice: { confirmId?: number; isNew?: boolean } = {}) => {
+    setBusy("add");
+    setMessage(null);
+    const { ok, data } = await post("/api/account/swimmers", { firstName, lastName, ...choice });
+    setBusy("");
+    if (!ok) {
+      setMessage({ tone: "error", text: String(data.error ?? "That didn't work.") });
+      return;
+    }
+    if (Array.isArray(data.matches)) {
+      setMatches(data.matches as Match[]);
+      return;
+    }
+    const name = firstName.trim();
+    setMessage({
+      tone: "ok",
+      text: data.pending ? `Request sent. ${name} will show up here once it's approved.` : `${name} is in your family.`,
+    });
+    setMatches(null);
+    setFirstName("");
+    setLastName("");
+    await load();
+  };
+
+  const makeInvite = async (swimmerId: number) => {
+    setBusy(`invite-${swimmerId}`);
+    setMessage(null);
+    const { ok, data } = await post("/api/account/invites", { swimmerId });
+    setBusy("");
+    if (ok) setInvites((m) => ({ ...m, [swimmerId]: data as { code: string; expiresAt: string } }));
+    else setMessage({ tone: "error", text: String(data.error ?? "Couldn't make a code.") });
+  };
+
   const signOut = async () => {
     await fetch("/api/account/session", { method: "DELETE" });
     router.replace("/");
@@ -108,13 +155,56 @@ export default function AccountView() {
         </p>
       )}
 
+      {account.approvals.length > 0 && (
+        <section className={`mt-6 ${card} border-amber-500/40`}>
+          <h2 className="text-lg font-extrabold">Parents waiting for your approval</h2>
+          <p className="mt-1 text-sm text-slate-400">Approve only people you recognize. They&apos;ll see the full name and can add times.</p>
+          <ul className="mt-3 divide-y divide-slate-800">
+            {account.approvals.map((a) => (
+              <li key={a.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                <div className="min-w-0">
+                  <p className="break-all font-bold">{a.email}</p>
+                  <p className="text-sm text-slate-400">
+                    wants {a.swimmer} ({a.times} swims){a.typed !== a.swimmer ? `, typed "${a.typed}"` : ""}
+                  </p>
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={busy !== ""}
+                    onClick={() => void run(`ok-${a.id}`, "/api/account/claims", { requestId: a.id, approve: true }, `${a.email} can now see ${a.swimmer}.`)}
+                    className="rounded-full bg-emerald-400 px-4 py-1.5 text-sm font-black text-emerald-950 hover:bg-emerald-300 disabled:opacity-60"
+                  >
+                    Approve
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy !== ""}
+                    onClick={() => void run(`no-${a.id}`, "/api/account/claims", { requestId: a.id, approve: false }, "Request declined.")}
+                    className="rounded-full border border-slate-700 px-4 py-1.5 text-sm font-bold hover:border-slate-500 disabled:opacity-60"
+                  >
+                    Decline
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       <section className="mt-6 space-y-4">
-        {account.swimmers.length === 0 && (
+        {account.swimmers.length === 0 && account.waiting.length === 0 && (
           <div className={card}>
             <p className="text-lg font-bold">No swimmers yet.</p>
             <p className="mt-1 text-slate-300">Add your swimmer below, or enter an invite code from another parent.</p>
           </div>
         )}
+        {account.waiting.map((w) => (
+          <div key={w.id} className={card}>
+            <h2 className="text-2xl font-extrabold">{w.displayName}</h2>
+            <p className="mt-1 text-sm text-amber-200">Waiting for approval. Their times will open up here once it&apos;s done.</p>
+          </div>
+        ))}
         {account.swimmers.map((s) => {
           const invite = invites[s.id];
           return (
@@ -128,7 +218,10 @@ export default function AccountView() {
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  <Link href="/recap" className="rounded-full bg-emerald-400 px-4 py-2 text-sm font-black text-emerald-950 hover:bg-emerald-300">
+                  <Link href={`/swimmers/${s.id}`} className="rounded-full bg-emerald-400 px-4 py-2 text-sm font-black text-emerald-950 hover:bg-emerald-300">
+                    Times and progress
+                  </Link>
+                  <Link href="/recap" className="rounded-full border border-slate-700 px-4 py-2 text-sm font-bold hover:border-slate-500">
                     Recaps
                   </Link>
                   <Link href="/upload" className="rounded-full border border-slate-700 px-4 py-2 text-sm font-bold hover:border-slate-500">
@@ -158,14 +251,7 @@ export default function AccountView() {
                   <button
                     type="button"
                     disabled={busy !== ""}
-                    onClick={async () => {
-                      setBusy(`invite-${s.id}`);
-                      setMessage(null);
-                      const { ok, data } = await post("/api/account/invites", { swimmerId: s.id });
-                      setBusy("");
-                      if (ok) setInvites((m) => ({ ...m, [s.id]: data as { code: string; expiresAt: string } }));
-                      else setMessage({ tone: "error", text: String(data.error ?? "Couldn't make a code.") });
-                    }}
+                    onClick={() => void makeInvite(s.id)}
                     className="text-sm font-bold text-emerald-300 underline disabled:opacity-60"
                   >
                     {busy === `invite-${s.id}` ? "Making a code…" : `Invite another parent to ${s.firstName}`}
@@ -181,20 +267,57 @@ export default function AccountView() {
         <h2 className="text-lg font-extrabold">Add a swimmer</h2>
         <form
           className="mt-3 grid gap-3 sm:grid-cols-[1fr_1fr_auto]"
-          onSubmit={async (e) => {
+          onSubmit={(e) => {
             e.preventDefault();
-            if (await run("add", "/api/account/swimmers", { firstName, lastName }, `${firstName.trim()} is in your family.`)) {
-              setFirstName("");
-              setLastName("");
-            }
+            void addSwimmer();
           }}
         >
-          <input aria-label="First name" placeholder="First name" required value={firstName} onChange={(e) => setFirstName(e.target.value)} className={field} />
-          <input aria-label="Last name" placeholder="Last name" required value={lastName} onChange={(e) => setLastName(e.target.value)} className={field} />
+          <input aria-label="First name" placeholder="First name" required value={firstName} onChange={(e) => { setFirstName(e.target.value); setMatches(null); }} className={field} />
+          <input aria-label="Last name" placeholder="Last name" required value={lastName} onChange={(e) => { setLastName(e.target.value); setMatches(null); }} className={field} />
           <button type="submit" disabled={busy !== ""} className="rounded-full bg-emerald-400 px-5 py-2.5 font-black text-emerald-950 hover:bg-emerald-300 disabled:opacity-60">
-            {busy === "add" ? "Adding…" : "Add"}
+            {busy === "add" ? "Looking…" : "Find or add"}
           </button>
         </form>
+        {matches && (
+          <div role="status" className="mt-4 rounded-2xl border border-emerald-400/40 bg-slate-950 p-4">
+            <p className="font-bold">{matches.length === 1 ? "We already have times for this swimmer. Is this yours?" : "Which one is yours?"}</p>
+            <ul className="mt-2 divide-y divide-slate-800">
+              {matches.map((m) => (
+                <li key={m.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                  <div>
+                    <p className="font-bold">{m.displayName}</p>
+                    <p className="text-sm text-slate-400">
+                      {m.times} {m.times === 1 ? "swim" : "swims"}
+                      {m.lastMeet
+                        ? ` · last swam at ${m.lastMeet.name}, ${new Date(m.lastMeet.date).toLocaleDateString("en-US", { month: "short", year: "numeric", timeZone: "UTC" })}`
+                        : ""}
+                    </p>
+                  </div>
+                  {m.hasParent ? (
+                    <p className="max-w-[16rem] text-sm text-amber-200">Already has a parent here. Ask them for an invite code.</p>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={busy !== ""}
+                      onClick={() => void addSwimmer({ confirmId: m.id })}
+                      className="rounded-full bg-emerald-400 px-4 py-2 text-sm font-black text-emerald-950 hover:bg-emerald-300 disabled:opacity-60"
+                    >
+                      Yes, that&apos;s my swimmer
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+            <button
+              type="button"
+              disabled={busy !== ""}
+              onClick={() => void addSwimmer({ isNew: true })}
+              className="mt-2 text-sm font-bold text-emerald-300 underline disabled:opacity-60"
+            >
+              Not mine, add a new swimmer
+            </button>
+          </div>
+        )}
         <p className="mt-2 text-xs text-slate-400">
           Their full name stays private to your family. Shared pages show first name and last initial.
         </p>
@@ -228,7 +351,7 @@ export default function AccountView() {
         <section className={`mt-4 ${card} border-amber-500/40`}>
           <h2 className="text-lg font-extrabold">Swimmers without a parent yet</h2>
           <p className="mt-1 text-sm text-slate-400">
-            Admin only. Claim the ones in your family; invite other parents to theirs with a code afterwards.
+            Admin only. Add the ones in your family. For the others, send the parent a code: they sign up, enter it, and they&apos;re connected right away.
           </p>
           <ul className="mt-3 divide-y divide-slate-800">
             {account.unclaimed.map((s) => (
@@ -237,14 +360,28 @@ export default function AccountView() {
                   <span className="font-bold">{s.firstName} {s.lastName}</span>
                   <span className="ml-2 text-sm text-slate-400">{s.times} swims</span>
                 </span>
-                <button
-                  type="button"
-                  disabled={busy !== ""}
-                  onClick={() => void run(`claim-${s.id}`, "/api/account/swimmers", { claimId: s.id }, `${s.firstName} is in your family.`)}
-                  className="rounded-full border border-slate-700 px-4 py-1.5 text-sm font-bold hover:border-slate-500 disabled:opacity-60"
-                >
-                  {busy === `claim-${s.id}` ? "Adding…" : "Add to my family"}
-                </button>
+                <span className="flex flex-wrap items-center justify-end gap-2">
+                  {invites[s.id] ? (
+                    <code className="rounded-lg bg-slate-950 px-3 py-1.5 font-mono font-black text-emerald-300">{invites[s.id]!.code}</code>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={busy !== ""}
+                      onClick={() => void makeInvite(s.id)}
+                      className="rounded-full border border-slate-700 px-4 py-1.5 text-sm font-bold hover:border-slate-500 disabled:opacity-60"
+                    >
+                      Code for their parent
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={busy !== ""}
+                    onClick={() => void run(`claim-${s.id}`, "/api/account/swimmers", { claimId: s.id }, `${s.firstName} is in your family.`)}
+                    className="rounded-full border border-slate-700 px-4 py-1.5 text-sm font-bold hover:border-slate-500 disabled:opacity-60"
+                  >
+                    {busy === `claim-${s.id}` ? "Adding…" : "Add to my family"}
+                  </button>
+                </span>
               </li>
             ))}
           </ul>

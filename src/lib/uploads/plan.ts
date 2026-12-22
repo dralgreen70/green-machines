@@ -60,7 +60,10 @@ export function athletesIn(swims: ParsedSwim[]): FileAthlete[] {
  * Same last name, and the first names match or one is a short form of the
  * other ("Mady" and "Madyson"). An exact first name wins over a short form.
  */
-function nameScore(swimmer: RosterSwimmer, athlete: FileAthlete): number {
+export function nameScore(
+  swimmer: Pick<RosterSwimmer, "firstName" | "lastName">,
+  athlete: Pick<FileAthlete, "firstName" | "lastName">
+): number {
   if (normalizeName(swimmer.lastName) !== normalizeName(athlete.lastName)) return 0;
   const a = normalizeName(swimmer.firstName);
   const b = normalizeName(athlete.firstName);

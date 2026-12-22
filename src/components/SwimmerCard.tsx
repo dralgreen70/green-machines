@@ -1,15 +1,11 @@
 interface SwimmerCardProps {
   name: string;
-  age: number;
-  team: string;
   bio: string;
   accent: string;
 }
 
 export default function SwimmerCard({
   name,
-  age,
-  team,
   bio,
   accent,
 }: SwimmerCardProps) {
@@ -24,15 +20,7 @@ export default function SwimmerCard({
         </div>
       </div>
       <div className="p-6">
-        <h3 className="text-2xl font-bold text-gray-900 mb-1">{name}</h3>
-        <div className="flex items-center gap-3 text-sm text-gray-500 mb-3">
-          <span className="bg-green-100 text-green-700 px-2 py-0.5 rounded-full font-medium">
-            Age {age}
-          </span>
-          <span className="bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full font-medium">
-            {team}
-          </span>
-        </div>
+        <h3 className="text-2xl font-bold text-gray-900 mb-3">{name}</h3>
         <p className="text-gray-600 leading-relaxed">{bio}</p>
       </div>
     </div>

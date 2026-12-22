@@ -51,7 +51,7 @@ export default async function RecapIndex() {
           {swimmers.map(({ swimmer, displayName, meets }) => (
             <section key={swimmer.id} aria-labelledby={`swimmer-${swimmer.id}`}>
               <h2 id={`swimmer-${swimmer.id}`} className="mb-4 text-2xl font-extrabold">
-                {displayName}
+                <Link href={`/swimmers/${swimmer.id}`} className="hover:text-emerald-200">{displayName}</Link>
               </h2>
               <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {meets.map((meet) => (

@@ -4,7 +4,10 @@ import { INVITE_DAYS, makeInviteCode } from "@/lib/auth/account";
 import { accountRoute, fail } from "@/lib/auth/respond";
 import { getViewer } from "@/lib/auth/viewer";
 
-/** Make a one-time code another parent can use to join a swimmer: { swimmerId }. */
+/**
+ * Make a one-time code another parent can use to join a swimmer: { swimmerId }.
+ * Parents can invite to their own swimmers; admins also to swimmers with no parent yet.
+ */
 export async function POST(request: NextRequest) {
   return accountRoute(async () => {
     const viewer = await getViewer(request.cookies);
@@ -15,7 +18,11 @@ export async function POST(request: NextRequest) {
       where: { userId_swimmerId: { userId: viewer.user.id, swimmerId } },
       select: { swimmerId: true },
     });
-    if (!mine) return fail(403, "You can only invite parents to your own swimmers.");
+    const unclaimed =
+      !mine && viewer.user.isAdmin && Number.isInteger(swimmerId)
+        ? await prisma.swimmer.findFirst({ where: { id: swimmerId, guardians: { none: {} } }, select: { id: true } })
+        : null;
+    if (!mine && !unclaimed) return fail(403, "You can only invite parents to your own swimmers.");
     const expiresAt = new Date(Date.now() + INVITE_DAYS * 86_400_000);
     const invite = await prisma.invite.create({
       data: { code: makeInviteCode(), swimmerId, createdById: viewer.user.id, expiresAt },
