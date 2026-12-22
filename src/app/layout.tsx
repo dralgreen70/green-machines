@@ -17,9 +17,9 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
-  title: "LaneReel | Every swim, replayed",
+  title: "LaneReel | The races a camera can't film",
   description:
-    "Turn your swimmer's meet times into broadcast-style race replays. Race their last best, see every drop, and share a reel with the family.",
+    "Turn swim times into 3D races that never happened: against last season, a friend two states away, or the next cut.",
   applicationName: "LaneReel",
   openGraph: { siteName: "LaneReel", type: "website" },
 };

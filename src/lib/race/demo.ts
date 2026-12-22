@@ -1,4 +1,5 @@
 import { LANE_COLORS, NUM_LANES, emptyLane } from "./lanes";
+import { pastSelfHeat, pickProgression, type Heat, type PastSwim } from "./progression";
 import { splitsFromCumulative } from "./timing";
 import type { Course, GhostSpec, LaneEntry } from "./types";
 
@@ -104,3 +105,79 @@ Event 5  Girls 100 Yard Freestyle
       29.80    32.35
  -- Gale, Tess                 12 RACE                    NS
 `;
+
+/* ---- One made-up race for each thing only LaneReel can show ---- */
+
+export type DemoMode = "past-self" | "together" | "next-cut";
+
+export function isDemoMode(value: string | null): value is DemoMode {
+  return value === "past-self" || value === "together" || value === "next-cut";
+}
+
+export interface DemoRace extends Heat {
+  ghosts: GhostSpec[];
+  /** For the next-cut demo: the table, so the studio finds the cut itself. */
+  cut?: { table: "girls" | "boys"; ageGroup: "13-14" };
+}
+
+function demoLane(index: number, firstName: string, lastName: string, walls: [number, number, number, number], meetName: string, date: string): LaneEntry {
+  const splits = splitsFromCumulative(walls, 25);
+  return {
+    ...emptyLane(index, "SCY"),
+    color: LANE_COLORS[index]!,
+    query: `${firstName} ${lastName[0]}.`,
+    firstName,
+    lastName,
+    eventName: "100 Freestyle SCY",
+    timeInSeconds: walls[3],
+    lengths: 4,
+    splits,
+    splitsText: splits.map((split) => split.splitTime.toFixed(2)).join(", "),
+    meetName,
+    date,
+  };
+}
+
+const heatOf = (heatName: string, focus: number, filled: LaneEntry[], first: number): Heat => {
+  const lanes = Array.from({ length: NUM_LANES }, (_, index) => emptyLane(index));
+  filled.forEach((lane, i) => (lanes[first + i] = lane));
+  return { heatName, course: "SCY", lanes, focus };
+};
+
+export function createModeDemo(mode: DemoMode): DemoRace {
+  if (mode === "past-self") {
+    const swims: PastSwim[] = (
+      [
+        ["2024-10-12", "Fall Open", [15.9, 33.6, 51.9, 69.8]],
+        ["2025-03-08", "Spring Champs", [15.1, 31.7, 48.9, 65.7]],
+        ["2025-11-15", "Turkey Splash", [14.5, 30.3, 46.6, 62.4]],
+        ["2026-12-12", "Winter Finals", [13.7, 28.6, 43.9, 58.9]],
+      ] as Array<[string, string, [number, number, number, number]]>
+    ).map(([date, meetName, walls], i) => ({
+      id: `demo-${i}`, date, meetName, eventName: "100 Freestyle SCY", course: "SCY", timeInSeconds: walls[3], splits: splitsFromCumulative(walls, 25),
+    }));
+    const swimmer = { swimmerId: null, firstName: "Tess", lastName: "Reyes", displayName: "Tess R.", isMinor: true, visibility: "private" as const };
+    return { ...pastSelfHeat(swimmer, pickProgression(swims))!, ghosts: [] };
+  }
+  if (mode === "together") {
+    return {
+      ...heatOf(
+        "Three meets, one race: 100 Free",
+        4,
+        [
+          demoLane(3, "Nora", "Vale", [13.6, 28.5, 43.6, 58.35], "Columbus, Ohio", "2026-11-21"),
+          demoLane(4, "Tess", "Reyes", [13.7, 28.6, 43.4, 57.9], "Austin, Texas", "2026-12-12"),
+          demoLane(5, "Riley", "Reyes", [13.4, 28.2, 43.5, 58.8], "Austin, Texas", "2026-12-12"),
+          demoLane(6, "Quinn", "Hart", [13.3, 28.1, 43.2, 58.1], "Portland, Oregon", "2026-12-05"),
+        ],
+        3
+      ),
+      ghosts: [],
+    };
+  }
+  return {
+    ...heatOf("Quinn H.: 100 Yard Freestyle", 4, [demoLane(4, "Quinn", "Hart", [14.2, 29.7, 45.6, 61.31], "Winter Finals", "2026-12-12")], 4),
+    ghosts: [],
+    cut: { table: "girls", ageGroup: "13-14" },
+  };
+}

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ProgressPanel, { type CutGroup } from "@/components/race/ProgressPanel";
 import { PoolCanvas, type LiveRace, type RenderMode } from "@/components/race/PoolCanvas";
-import { DEMO_STAR, SAMPLE_CSV, SAMPLE_MEET, createDemoHeat } from "@/lib/race/demo";
+import { DEMO_STAR, SAMPLE_CSV, SAMPLE_MEET, createDemoHeat, createModeDemo, isDemoMode } from "@/lib/race/demo";
 import { raceDrama } from "@/lib/race/render/drama";
 import { LiveSound } from "@/lib/race/render/liveSound";
 import { drawBroadcastFrame, prepareBroadcast } from "@/lib/race/render/broadcast";
@@ -373,7 +373,21 @@ export default function RaceStudio() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const at = Number(params.get("t"));
-    if (params.get("demo") === "1") {
+    const demoMode = params.get("demo");
+    if (isDemoMode(demoMode)) {
+      const demo = createModeDemo(demoMode);
+      loadHeat(demo, demo.ghosts);
+      if (demo.cut) void addNextCut(demo.cut, demo.lanes[demo.focus]!);
+      // One tap from the homepage: go as soon as there's a pool to see.
+      if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        void load3D().then(() => {
+          const { clock } = liveRef.current;
+          if (clock.elapsed > 0 || clock.playing) return;
+          clock.playing = true;
+          setPlaying(true);
+        });
+      }
+    } else if (demoMode === "1") {
       applyDemo(Number.isFinite(at) ? at : 24);
     } else if (params.get("past")) {
       // From a swimmer's profile: /race?past=12&event=100 FR SCY
@@ -669,7 +683,7 @@ export default function RaceStudio() {
     return lanes.filter(laneIsActive).sort((a, b) => a.timeInSeconds! - b.timeInSeconds!)[0] ?? null;
   }, [lanes, selected]);
 
-  async function addNextCut(group: CutGroup): Promise<string> {
+  async function addNextCut(group: CutGroup, cutLane: LaneEntry | null): Promise<string> {
     if (!cutLane?.timeInSeconds) return "Pick a lane with a time first.";
     const { cutCallout, nextCut, standardsFor } = await import("@/lib/standards");
     const event = {
@@ -986,7 +1000,7 @@ export default function RaceStudio() {
 
         <ProgressPanel roster={roster} loadTimes={loadTimes} onRace={(s, m) => {
             if (racePastSelf(s, m)) document.getElementById("heat")?.scrollIntoView({ behavior: "smooth" });
-          }} lane={cutLane} onCut={addNextCut} />
+          }} lane={cutLane} onCut={(group) => addNextCut(group, cutLane)} />
 
         <div className="mt-6 grid gap-4 lg:grid-cols-[1.2fr_0.8fr]">
           <section id="ghosts" className="rounded-2xl border border-slate-200 bg-white p-4 shadow">

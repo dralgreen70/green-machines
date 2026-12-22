@@ -1,6 +1,6 @@
 # LaneReel
 
-Every swim, replayed: broadcast-style race replays, meet recaps and highlight reels for swim families. Started as The Green Machines, a family swim-times site (now at `/swimmers`).
+The races a camera can't film: 3D replays that put swims from different days, meets and states in one pool, plus meet recaps and highlight reels for swim families. Started as The Green Machines, a family swim-times site (now at `/swimmers`).
 
 ## Getting Started
 
@@ -56,6 +56,9 @@ stored; younger swimmers use a parent's account.
 After a release that adds tables, run **Actions > Apply database updates** on
 GitHub. It applies every file in `prisma/migrations/`, which are all safe to run
 again. Until then the site says the feature isn't switched on yet.
+
+The homepage links straight to three ready-made races with made-up swimmers: `/race?demo=past-self`,
+`/race?demo=together` and `/race?demo=next-cut`.
 
 ## Racing the past and chasing cuts
 
