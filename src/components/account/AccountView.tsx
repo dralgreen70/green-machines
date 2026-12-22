@@ -22,10 +22,10 @@ interface Match {
 }
 
 interface Account {
-  /** Swimmers this parent asked for, not approved yet. */
+  /** Swimmers this parent asked to join, not answered yet. */
   waiting: Array<{ id: number; displayName: string }>;
-  /** Admins only: parents waiting for an answer. */
-  approvals: Array<{ id: number; email: string; typed: string; swimmer: string; times: number }>;
+  /** People asking to join a swimmer this parent (or the admin) can answer for. */
+  approvals: Array<{ id: number; email: string; swimmer: string; mine: boolean }>;
   email: string;
   isAdmin: boolean;
   swimmers: MySwimmer[];
@@ -35,9 +35,9 @@ interface Account {
 const field = "w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-base text-white";
 const card = "rounded-3xl border border-slate-800 bg-slate-900/60 p-5";
 
-async function post(url: string, body: unknown): Promise<{ ok: boolean; data: Record<string, unknown> }> {
+async function post(url: string, body: unknown, method = "POST"): Promise<{ ok: boolean; data: Record<string, unknown> }> {
   const res = await fetch(url, {
-    method: "POST",
+    method,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   }).catch(() => null);
@@ -75,10 +75,10 @@ export default function AccountView() {
     void load();
   }, [load]);
 
-  const run = async (key: string, url: string, body: unknown, success: string) => {
+  const run = async (key: string, url: string, body: unknown, success: string, method?: string) => {
     setBusy(key);
     setMessage(null);
-    const { ok, data } = await post(url, body);
+    const { ok, data } = await post(url, body, method);
     setBusy("");
     if (!ok) {
       setMessage({ tone: "error", text: String(data.error ?? "That didn't work.") });
@@ -106,7 +106,7 @@ export default function AccountView() {
     const name = firstName.trim();
     setMessage({
       tone: "ok",
-      text: data.pending ? `Request sent. ${name} will show up here once it's approved.` : `${name} is in your family.`,
+      text: data.pending ? `Request sent to ${name}'s current parent.` : `${name} is in your family.`,
     });
     setMatches(null);
     setFirstName("");
@@ -157,15 +157,16 @@ export default function AccountView() {
 
       {account.approvals.length > 0 && (
         <section className={`mt-6 ${card} border-amber-500/40`}>
-          <h2 className="text-lg font-extrabold">Parents waiting for your approval</h2>
-          <p className="mt-1 text-sm text-slate-400">Approve only people you recognize. They&apos;ll see the full name and can add times.</p>
+          <h2 className="text-lg font-extrabold">People asking to join your swimmers</h2>
+          <p className="mt-1 text-sm text-slate-400">Say yes only if you know them. They&apos;ll see the full name and can add times.</p>
           <ul className="mt-3 divide-y divide-slate-800">
             {account.approvals.map((a) => (
               <li key={a.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
                 <div className="min-w-0">
                   <p className="break-all font-bold">{a.email}</p>
                   <p className="text-sm text-slate-400">
-                    wants {a.swimmer} ({a.times} swims){a.typed !== a.swimmer ? `, typed "${a.typed}"` : ""}
+                    wants to join {a.swimmer}
+                    {a.mine ? "" : ". Their current parent can answer this; step in only if there's a dispute."}
                   </p>
                 </div>
                 <div className="flex gap-2">
@@ -185,6 +186,19 @@ export default function AccountView() {
                   >
                     Decline
                   </button>
+                  {account.isAdmin && !a.mine && (
+                    <button
+                      type="button"
+                      disabled={busy !== ""}
+                      onClick={() => {
+                        if (window.confirm(`Give ${a.swimmer} to ${a.email} and remove the current parent?`))
+                          void run(`swap-${a.id}`, "/api/account/claims", { requestId: a.id, approve: true, replace: true }, `${a.swimmer} now belongs to ${a.email}.`);
+                      }}
+                      className="rounded-full border border-rose-400/60 px-4 py-1.5 text-sm font-bold text-rose-200 hover:border-rose-300 disabled:opacity-60"
+                    >
+                      Replace parent
+                    </button>
+                  )}
                 </div>
               </li>
             ))}
@@ -202,7 +216,7 @@ export default function AccountView() {
         {account.waiting.map((w) => (
           <div key={w.id} className={card}>
             <h2 className="text-2xl font-extrabold">{w.displayName}</h2>
-            <p className="mt-1 text-sm text-amber-200">Waiting for approval. Their times will open up here once it&apos;s done.</p>
+            <p className="mt-1 text-sm text-amber-200">Waiting for their current parent to say yes. An invite code from them works right away.</p>
           </div>
         ))}
         {account.swimmers.map((s) => {
@@ -257,6 +271,17 @@ export default function AccountView() {
                     {busy === `invite-${s.id}` ? "Making a code…" : `Invite another parent to ${s.firstName}`}
                   </button>
                 )}
+                <button
+                  type="button"
+                  disabled={busy !== ""}
+                  onClick={() => {
+                    if (window.confirm(`Remove ${s.firstName} from your family? Their times stay on LaneReel.`))
+                      void run(`leave-${s.id}`, "/api/account/swimmers", { swimmerId: s.id }, `${s.firstName} was removed from your family.`, "DELETE");
+                  }}
+                  className="mt-3 block text-sm text-slate-400 underline hover:text-slate-200 disabled:opacity-60"
+                >
+                  Not my swimmer? Remove
+                </button>
               </div>
             </div>
           );
@@ -293,18 +318,19 @@ export default function AccountView() {
                         : ""}
                     </p>
                   </div>
-                  {m.hasParent ? (
-                    <p className="max-w-[16rem] text-sm text-amber-200">Already has a parent here. Ask them for an invite code.</p>
-                  ) : (
+                  <div className="max-w-[16rem]">
                     <button
                       type="button"
                       disabled={busy !== ""}
                       onClick={() => void addSwimmer({ confirmId: m.id })}
                       className="rounded-full bg-emerald-400 px-4 py-2 text-sm font-black text-emerald-950 hover:bg-emerald-300 disabled:opacity-60"
                     >
-                      Yes, that&apos;s my swimmer
+                      {m.hasParent ? "Ask to join" : "Yes, that's my swimmer"}
                     </button>
-                  )}
+                    {m.hasParent && (
+                      <p className="mt-1.5 text-xs text-slate-400">Already has a parent here. They&apos;ll get your request, or can give you an invite code.</p>
+                    )}
+                  </div>
                 </li>
               ))}
             </ul>

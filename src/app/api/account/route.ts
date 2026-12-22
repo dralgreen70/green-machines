@@ -8,25 +8,33 @@ import { accountRoute, fail, withUserSession } from "@/lib/auth/respond";
 import { getViewer } from "@/lib/auth/viewer";
 import { safeDisplayName } from "@/lib/race/privacy";
 
-/** Requests to be connected to a swimmer: this parent's own, and all of them for admins. */
-async function openClaims(userId: number, isAdmin: boolean) {
+/**
+ * Requests to join a swimmer: this parent's own, and the ones they can answer
+ * (for their own swimmers, or all of them for admins).
+ */
+async function openClaims(userId: number, isAdmin: boolean, mine: number[]) {
   const rows = (
     await prisma.swimmerRequest.findMany({
-      where: { status: { startsWith: isAdmin ? CLAIM_PREFIX : `${CLAIM_PREFIX}${userId}:` } },
+      where: isAdmin
+        ? { status: { startsWith: CLAIM_PREFIX } }
+        : {
+            OR: [
+              { status: { startsWith: `${CLAIM_PREFIX}${userId}:` } },
+              ...mine.map((id) => ({ status: { startsWith: CLAIM_PREFIX, endsWith: `:${id}` } })),
+            ],
+          },
       orderBy: { requestedAt: "asc" },
     })
   ).flatMap((row) => {
     const claim = parseClaim(row.status);
-    return claim ? [{ ...claim, id: row.id, typed: `${row.firstName} ${row.lastName}` }] : [];
+    return claim ? [{ ...claim, id: row.id }] : [];
   });
   if (!rows.length) return { waiting: [], approvals: [] };
   const [users, swimmers] = await Promise.all([
-    isAdmin
-      ? prisma.user.findMany({ where: { id: { in: rows.map((r) => r.userId) } }, select: { id: true, email: true } })
-      : [],
+    prisma.user.findMany({ where: { id: { in: rows.map((r) => r.userId) } }, select: { id: true, email: true } }),
     prisma.swimmer.findMany({
       where: { id: { in: rows.map((r) => r.swimmerId) } },
-      select: { id: true, firstName: true, lastName: true, _count: { select: { times: true } } },
+      select: { id: true, firstName: true, lastName: true },
     }),
   ]);
   const swimmerOf = (id: number) => swimmers.find((s) => s.id === id);
@@ -38,15 +46,15 @@ async function openClaims(userId: number, isAdmin: boolean) {
         const s = swimmerOf(r.swimmerId);
         return s ? [{ id: r.id, displayName: safeDisplayName(s.firstName, s.lastName) }] : [];
       }),
-    approvals: isAdmin
-      ? rows.flatMap((r) => {
+    approvals: rows
+      .filter((r) => r.userId !== userId && (isAdmin || mine.includes(r.swimmerId)))
+      .flatMap((r) => {
           const s = swimmerOf(r.swimmerId);
           const email = users.find((u) => u.id === r.userId)?.email;
           return s && email
-            ? [{ id: r.id, email, typed: r.typed, swimmer: `${s.firstName} ${s.lastName}`, times: s._count.times }]
+            ? [{ id: r.id, email, swimmer: `${s.firstName} ${s.lastName}`, mine: mine.includes(r.swimmerId) }]
             : [];
-        })
-      : [],
+        }),
   };
 }
 
@@ -71,7 +79,11 @@ export async function GET(request: NextRequest) {
           orderBy: { firstName: "asc" },
         })
       : [];
-    const claims = await openClaims(viewer.user.id, viewer.user.isAdmin);
+    const claims = await openClaims(
+      viewer.user.id,
+      viewer.user.isAdmin,
+      guardians.map((g) => g.swimmer.id)
+    );
     return NextResponse.json({
       ...claims,
       email: viewer.user.email,

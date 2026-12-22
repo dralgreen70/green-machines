@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { cleanName } from "@/lib/auth/account";
-import { CLAIM_PREFIX, claimStatus, matchTypedName, MAX_CLAIMS } from "@/lib/auth/claims";
+import { CLAIM_PREFIX, claimStatus, matchTypedName, MAX_CLAIMS, MAX_FAMILY } from "@/lib/auth/claims";
 import { safeDisplayName } from "@/lib/race/privacy";
 import { accountRoute, fail, slow } from "@/lib/auth/respond";
 import { getViewer } from "@/lib/auth/viewer";
@@ -11,7 +11,7 @@ import { getViewer } from "@/lib/auth/viewer";
  *
  * { firstName, lastName } looks for the swimmer first. If their times are
  * already here, the answer is `matches` for the parent to pick from; then
- *   { firstName, lastName, confirmId } asks to be connected to that one, and
+ *   { firstName, lastName, confirmId } connects them, or asks the current parent if there is one, and
  *   { firstName, lastName, isNew: true } adds a different swimmer instead.
  * { claimId } (admins only) takes a swimmer no parent manages yet.
  */
@@ -53,8 +53,11 @@ export async function POST(request: NextRequest) {
       const pick = matches.find((s) => s.id === Number(body.confirmId));
       if (!pick) return fail(404, "Type your swimmer's full name again.");
       if (pick.guardians.some((g) => g.userId === userId)) return fail(409, "That swimmer is already in your family.");
-      if (pick.guardians.length) return fail(409, "That swimmer already has a parent here. Ask them for an invite code.");
-      if (viewer.user.isAdmin) {
+      if (!pick.guardians.length) {
+        const mine = await prisma.guardian.count({ where: { userId } });
+        if (mine >= MAX_FAMILY && !viewer.user.isAdmin) {
+          return fail(429, "That's a lot of swimmers for one family. Contact us and we'll help.");
+        }
         await prisma.guardian.create({ data: { userId, swimmerId: pick.id } });
         return NextResponse.json({ ok: true, swimmerId: pick.id });
       }
@@ -64,7 +67,7 @@ export async function POST(request: NextRequest) {
         select: { status: true },
       });
       if (!open.some((r) => r.status === status)) {
-        if (open.length >= MAX_CLAIMS) return fail(429, "You have several requests waiting. We'll get to those first.");
+        if (open.length >= MAX_CLAIMS) return fail(429, "You have several requests waiting. Those need an answer first.");
         await prisma.swimmerRequest.create({ data: { firstName, lastName, status } });
       }
       return NextResponse.json({ ok: true, pending: true });
@@ -105,5 +108,23 @@ export async function POST(request: NextRequest) {
       select: { id: true },
     });
     return NextResponse.json({ ok: true, swimmerId: swimmer.id });
+  });
+}
+
+/** Take a swimmer out of your family, for example after picking the wrong one: { swimmerId }. */
+export async function DELETE(request: NextRequest) {
+  return accountRoute(async () => {
+    const viewer = await getViewer(request.cookies);
+    if (!viewer.user) return fail(401, "Sign in first.");
+    const body = (await request.json().catch(() => ({}))) as { swimmerId?: unknown };
+    const swimmerId = Number(body.swimmerId);
+    if (!Number.isInteger(swimmerId)) return fail(400, "Pick a swimmer.");
+    // Codes this parent handed out stop working too.
+    const [removed] = await prisma.$transaction([
+      prisma.guardian.deleteMany({ where: { userId: viewer.user.id, swimmerId } }),
+      prisma.invite.deleteMany({ where: { createdById: viewer.user.id, swimmerId, usedAt: null } }),
+    ]);
+    if (!removed.count) return fail(404, "That swimmer isn't in your family.");
+    return NextResponse.json({ ok: true });
   });
 }

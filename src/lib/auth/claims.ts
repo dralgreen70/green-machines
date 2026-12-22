@@ -1,15 +1,19 @@
 import { nameScore } from "../uploads/plan";
 
 /**
- * A parent asking to be connected to a swimmer whose times are already here.
+ * A parent asking to join a swimmer who already has a parent here. (A swimmer
+ * with no parent yet is connected right away, with no request.)
  *
- * Requests wait in the SwimmerRequest table until an admin approves them. The
+ * Requests wait in the SwimmerRequest table until one of the swimmer's parents,
+ * or an admin if there's a dispute, answers them. The
  * status column says who is asking for whom ("claim:userId:swimmerId"), so no
  * new table is needed, and the weekly sync skips them (it reads "pending").
  */
 export const CLAIM_PREFIX = "claim:";
 /** Open requests one parent can have at a time. */
 export const MAX_CLAIMS = 6;
+/** Existing swimmers one account can take without a code, so nobody collects the whole roster. */
+export const MAX_FAMILY = 8;
 
 export function claimStatus(userId: number, swimmerId: number): string {
   return `${CLAIM_PREFIX}${userId}:${swimmerId}`;
