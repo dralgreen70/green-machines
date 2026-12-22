@@ -146,3 +146,33 @@ export function finishFlash(model: RaceModel, raceTime: number): FinishFlash | n
   const lengths = raceEntries(model).find((e) => e.laneIndex === winner)?.clock.lengths ?? 1;
   return { end: lengths % 2 === 1 ? 1 : 0, laneIndex: winner, since };
 }
+
+/** How the stands look at a race second. */
+export interface CrowdMood {
+  /** Seconds the crowd moves by: the race clock, so slow motion slows them too. */
+  time: number;
+  /** 0 to 1, how worked up they are. */
+  excitement: number;
+  /** 0 to 1, a jump to their feet: at each lead change, and biggest at the finish. */
+  lift: number;
+}
+
+export function crowdMood(model: RaceModel, raceTime: number): CrowdMood {
+  const { excitement, leadChanges, finishes } = raceDrama(model);
+  let lift = 0;
+  for (const change of leadChanges) {
+    const age = raceTime - change.time;
+    if (age > 0) lift = Math.max(lift, 0.5 * Math.min(1, age / 0.3) * Math.exp(-age / 1.3));
+  }
+  const since = raceTime - (finishes[0] ?? Infinity);
+  if (since > 0) lift = Math.max(lift, Math.min(1, since / 0.35) * (0.3 + 0.7 * Math.exp(-Math.max(0, since - 2.5) / 3)));
+  // Sound can jump at the touch; people take a moment to leave their seats.
+  const now = excitement(raceTime);
+  const before = since > 0 ? excitement(raceTime - since - 0.001) : now;
+  return { time: raceTime, excitement: before + (now - before) * clamp(since > 0 ? since / 0.35 : 1), lift };
+}
+
+/** The share of the crowd on its feet with arms up. */
+export function standingShare({ excitement, lift }: CrowdMood): number {
+  return clamp(0.05 + 0.6 * excitement ** 1.3 + 0.35 * lift);
+}

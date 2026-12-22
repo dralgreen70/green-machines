@@ -35,6 +35,24 @@ function signTexture(width: number, height: number, draw: (ctx: CanvasRenderingC
   return texture;
 }
 
+interface Crowd {
+  /** Everyone in their seat, the calmest first. */
+  sit: THREE.InstancedMesh;
+  /** The same people on their feet, the keenest first. */
+  cheer: THREE.InstancedMesh;
+  total: number;
+}
+
+/**
+ * Stand up a share of the crowd. Each person is drawn once, seated or
+ * standing, so a roaring crowd costs no more people than a quiet one.
+ */
+export function seatCrowd(venue: THREE.Group, share: number): void {
+  const { sit, cheer, total } = venue.userData.crowd as Crowd;
+  cheer.count = Math.min(total, Math.ceil(share * total));
+  sit.count = total - cheer.count;
+}
+
 /** Everything that doesn't move: basin, deck, blocks, ropes, flags, stands. */
 export function buildVenue(L: number, course: Course, uniforms: PoolUniforms): THREE.Group {
   const venue = new THREE.Group();
@@ -294,12 +312,22 @@ export function buildVenue(L: number, course: Course, uniforms: PoolUniforms): T
   }
   const people = seats.filter((_, i) => hash01(i, 3) > 0.16);
   const shirts = ["#2b5f8a", "#1f7a5c", "#d9dde0", "#b8683a", "#27365c", "#9c3b3b", "#c9a63f", "#5b6672", "#234a38", "#8c97a1", "#20242b", "#7a4b6b"];
-  const dress = (key: string, move: boolean) => {
+  const dress = (key: string, how: "still" | "seated" | "cheering") => {
     const material = poolMaterial(new THREE.MeshStandardMaterial({ roughness: 0.88 }), uniforms, {
       key,
-      vertexHeader: "attribute float aRegion; varying float vRegion; varying float vFan;",
+      uniforms: { uCrowd: uniforms.uCrowd },
+      vertexHeader: `uniform vec4 uCrowd; ${how === "cheering" ? "attribute float aNerve;" : ""} attribute float aRegion; varying float vRegion; varying float vFan;`,
       vertex: `vRegion = aRegion; vFan = fract(sin(instanceMatrix[3].x * 12.9 + instanceMatrix[3].z * 78.2) * 43758.5);
-        ${move ? "transformed.y += 0.05 * max(0.0, sin(uTime * (4.0 + 3.0 * vFan) + vFan * 40.0)); transformed.z += position.y > 0.5 ? 0.05 * sin(uTime * (5.0 + 2.0 * vFan) + vFan * 9.0) : 0.0;" : "transformed.x += max(0.0, position.y) * 0.05 * sin(uTime * 0.7 + vFan * 30.0);"}`,
+        ${
+          how === "cheering"
+            ? `// Jump and pump both arms, harder as the race heats up; rise from the seat rather than pop up.
+        transformed.y += (0.02 + 0.11 * uCrowd.y * uCrowd.y + 0.13 * uCrowd.z) * max(0.0, sin(uCrowd.x * (5.0 + 3.0 * vFan) + vFan * 40.0));
+        transformed.z += position.y > 0.5 ? (0.02 + 0.07 * uCrowd.y) * sin(uCrowd.x * (5.0 + 2.0 * vFan) + vFan * 9.0) : 0.0;
+        transformed.y -= 0.6 * (1.0 - smoothstep(0.0, 0.04, uCrowd.w - aNerve));`
+            : how === "seated"
+              ? "transformed.x += max(0.0, position.y) * (0.05 * sin(uTime * 0.7 + vFan * 30.0) + 0.16 * uCrowd.y);"
+              : "transformed.x += max(0.0, position.y) * 0.05 * sin(uTime * 0.7 + vFan * 30.0);"
+        }`,
       header: "varying float vRegion; varying float vFan;",
       color: `float k = fract(vFan * 7.7), h = fract(vFan * 13.3);
         vec3 skin = k < 0.5 ? mix(vec3(0.62, 0.36, 0.24), vec3(0.76, 0.50, 0.38), k * 2.0) : mix(vec3(0.12, 0.055, 0.03), vec3(0.45, 0.24, 0.14), k * 2.0 - 1.0);
@@ -309,27 +337,37 @@ export function buildVenue(L: number, course: Course, uniforms: PoolUniforms): T
     });
     return material;
   };
-  const place = (kind: "sit" | "cheer" | "stand", list: Array<[number, number, number, number]>, clothes: string[], up: number) => {
-    const mesh = new THREE.InstancedMesh(personGeometry(kind), dress(`people-${kind}`, kind === "cheer"), list.length);
-    list.forEach(([x, y, z, turn], i) => {
+  type Person = [x: number, y: number, z: number, turn: number, id: number];
+  const place = (kind: "sit" | "cheer" | "stand", list: Person[], clothes: string[], up: number): THREE.InstancedMesh => {
+    const how = kind === "sit" ? "seated" : kind === "cheer" ? "cheering" : "still";
+    const mesh = new THREE.InstancedMesh(personGeometry(kind), dress(`people-${kind}`, how), list.length);
+    if (kind === "cheer") mesh.geometry.setAttribute("aNerve", new THREE.InstancedBufferAttribute(Float32Array.from(list, (_, i) => i / list.length), 1));
+    // Looks go by person, not by place in the list, so nobody changes shirt on standing up.
+    list.forEach(([x, y, z, turn, i], at) => {
       const size = 0.86 + 0.2 * hash01(i, 21);
       m.makeRotationY(turn + (hash01(i, 22) - 0.5) * 0.7);
       m.scale(new THREE.Vector3(size, size, size));
       m.setPosition(x + (hash01(i, 5) - 0.5) * 0.18, y + up * size, z);
-      mesh.setMatrixAt(i, m);
-      mesh.setColorAt(i, colour.set(clothes[Math.floor(hash01(i, 7) * clothes.length)]!));
+      mesh.setMatrixAt(at, m);
+      mesh.setColorAt(at, colour.set(clothes[Math.floor(hash01(i, 7) * clothes.length)]!));
     });
     mesh.name = "people";
     mesh.frustumCulled = false;
     venue.add(mesh);
+    return mesh;
   };
-  const facing = people.map(([x, y, z, side]) => [x, y, z, side ? Math.PI : -Math.PI / 2] as [number, number, number, number]);
-  place("sit", facing.filter((_, i) => hash01(i, 9) >= 0.22), shirts, 0.1);
-  place("cheer", facing.filter((_, i) => hash01(i, 9) < 0.22), shirts, 0.88);
+  const keenest = people
+    .map(([x, y, z, side], i): Person => [x, y, z, side ? Math.PI : -Math.PI / 2, i])
+    .sort((a, b) => hash01(a[4], 9) - hash01(b[4], 9));
+  venue.userData.crowd = {
+    cheer: place("cheer", keenest, shirts, 0.88),
+    sit: place("sit", [...keenest].reverse(), shirts, 0.1),
+    total: keenest.length,
+  } satisfies Crowd;
   const crew: Array<[number, number, number, number]> = [];
   for (const x of [1.5, L * 0.3, L * 0.62, L - 1.5]) crew.push([x, DECK, -2.1, -Math.PI / 2], [x + 0.8, DECK, POOL_W + 2.2, Math.PI / 2]);
   for (const z of [-2.6, 6.2, 13.8, 21.2, POOL_W + 2.4]) crew.push([-5.6, DECK, z, 0]);
-  place("stand", crew, ["#e8ebee", "#e8ebee", "#dfe5ea"], 0.9);
+  place("stand", crew.map(([x, y, z, turn], i): Person => [x, y, z, turn, i]), ["#e8ebee", "#e8ebee", "#dfe5ea"], 0.9);
 
   /* ---- Banners ---- */
   const banner = signTexture(2048, 160, (ctx) => {

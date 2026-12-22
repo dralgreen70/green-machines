@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { CutLine } from "../project";
-import { FLASH_SECONDS } from "../render/drama";
+import { FLASH_SECONDS, standingShare } from "../render/drama";
 import type { SceneInput } from "../render/scene";
 import type { Course } from "../types";
 import { Bloom } from "./bloom";
@@ -10,10 +10,11 @@ import { hallEnvironment } from "./environment";
 import { EDGE, POOL_W, laneCenter } from "./layout";
 import { bodyPose, HEAD_X } from "./motion";
 import type { Quality } from "./quality";
+import { Scoreboard } from "./scoreboard";
 import { EdgeSmoother } from "./smooth";
 import { NOISE, SUN } from "./shaders";
 import { SwimmerRig } from "./swimmerRig";
-import { buildVenue } from "./venue";
+import { buildVenue, seatCrowd } from "./venue";
 
 const PAD = 1;
 
@@ -263,7 +264,8 @@ export class RaceStage {
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
   private camera = new THREE.PerspectiveCamera(40, 1, 0.1, 160);
-  private uniforms = { uTime: { value: 0 }, uPoolLength: { value: 25 } };
+  private uniforms = { uTime: { value: 0 }, uPoolLength: { value: 25 }, uCrowd: { value: new THREE.Vector4() } };
+  private scoreboard = new Scoreboard();
   private refraction: THREE.WebGLRenderTarget | null = null;
   /** The hall seen from below the surface, at half size, for the water to reflect. */
   private mirror: THREE.WebGLRenderTarget | null = null;
@@ -473,6 +475,7 @@ export class RaceStage {
     );
     this.scene.add(this.water);
     this.flash = this.buildFlash();
+    this.scene.add(this.scoreboard.group);
   }
 
   /** The browser took the graphics context away (checked live, not by event). */
@@ -510,6 +513,7 @@ export class RaceStage {
       this.scene.add(venue);
     }
     venue.visible = true;
+    this.scoreboard.place(L);
     this.water.scale.set(L, 1, POOL_W + EDGE * 2);
     this.water.position.set(L / 2, 0, POOL_W / 2);
     const w = L + PAD * 2;
@@ -708,6 +712,11 @@ export class RaceStage {
 
     // Water keeps moving in slow motion at the race's pace, not the wall clock's.
     this.uniforms.uTime.value = input.waterTime;
+    const mood = input.crowd ?? { time: input.waterTime, excitement: 0.3, lift: 0 };
+    const share = standingShare(mood);
+    this.uniforms.uCrowd.value.set(mood.time, mood.excitement, mood.lift, share);
+    seatCrowd(this.venues.get(this.poolKey)!, share);
+    this.scoreboard.update(input.board, cam);
 
     /* ---- Swimmers and their whitewater ---- */
     this.foam.count = 0;

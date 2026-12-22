@@ -7,7 +7,8 @@ import { blendBox, followCamera, type WorldBox } from "./camera";
 import { hash01, poseFor } from "./pose";
 import { drawRace3D, status3D } from "../render3d";
 import { broadcastShot } from "../render3d/cameras";
-import { finishFlash } from "./drama";
+import { crowdMood, finishFlash } from "./drama";
+import { hallBoard } from "./hallBoard";
 import { drawRaceScene, type SceneInput } from "./scene";
 import { roundRect } from "./shapes";
 import { buildTimeline, type Timeline } from "./timeline";
@@ -162,6 +163,8 @@ export function drawBroadcastFrame(ctx: CanvasRenderingContext2D, b: Broadcast, 
   ctx.fillRect(0, 0, DESIGN_W, DESIGN_H);
 
   const inIntro = v < timeline.intro;
+  // The race clock stands still in the lineup and the results; the hall doesn't.
+  const hallTime = raceTime + Math.min(0, v - timeline.intro) + Math.max(0, v - timeline.raceEndsAt);
   const finishedPlaces = new Map(
     projection.standings.filter((row) => row.finished).map((row) => [row.laneIndex, row.place])
   );
@@ -171,8 +174,9 @@ export function drawBroadcastFrame(ctx: CanvasRenderingContext2D, b: Broadcast, 
     poolLength: b.poolLength,
     course: b.model.course,
     waterTime: v,
-    // The race clock stops with the last finish; the light still fades out.
-    flash: finishFlash(b.model, raceTime + Math.max(0, v - timeline.raceEndsAt)),
+    crowd: crowdMood(b.model, hallTime),
+    board: hallBoard(b.model, projection, raceTime),
+    flash: finishFlash(b.model, hallTime),
     places: b.solo ? new Map() : finishedPlaces,
   };
   const shot = broadcastShot(b, raceTime, v);

@@ -7,6 +7,8 @@ export const SUN = "normalize(vec3(0.24, 0.90, 0.36))";
 export interface PoolUniforms {
   uTime: { value: number };
   uPoolLength: { value: number };
+  /** The crowd: seconds, excitement, lift, share on their feet. */
+  uCrowd: { value: THREE.Vector4 };
 }
 
 export const NOISE = /* glsl */ `
