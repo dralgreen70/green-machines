@@ -1,46 +1,24 @@
 import { LANE_COLORS, NUM_LANES, emptyLane } from "./lanes";
-import type { Course, GhostSpec, LaneEntry, Split } from "./types";
+import { splitsFromCumulative } from "./timing";
+import type { Course, GhostSpec, LaneEntry } from "./types";
 
-function pair(first: number, second: number): Split[] {
-  const cumulative = Math.round((first + second) * 100) / 100;
-  return [
-    { distance: 50, splitTime: first, cumulativeSplitTime: first },
-    { distance: 100, splitTime: second, cumulativeSplitTime: cumulative },
-  ];
-}
-
-function lane(
-  index: number,
-  input: {
-    firstName: string;
-    lastName: string;
-    time: number;
-    splits: Split[];
-    meetName: string;
-    date: string;
-    history?: LaneEntry["history"];
-  }
-): LaneEntry {
-  return {
-    ...emptyLane(index, "SCY"),
-    color: LANE_COLORS[index]!,
-    query: `${input.firstName} ${input.lastName[0]}.`,
-    firstName: input.firstName,
-    lastName: input.lastName,
-    isMinor: true,
-    visibility: "private",
-    eventName: "100 Freestyle SCY",
-    course: "SCY",
-    stroke: "freestyle",
-    timeInSeconds: input.time,
-    lengths: 4,
-    splits: input.splits,
-    splitsText: input.splits.map((split) => split.splitTime.toFixed(2)).join(", "),
-    meetName: input.meetName,
-    date: input.date,
-    history: input.history ?? [],
-  };
-}
+/**
+ * The race everyone sees first: six made-up swimmers, never real kids. Times
+ * at each wall are set so the lead changes twice on every length after the
+ * first: Quinn, Riley, Nora, Quinn again, Skye, Nora again, and then Ava, who
+ * wins by 0.03 in the last few yards and breaks the pool record by 0.02.
+ */
+const FIELD: Array<{ lane: number; firstName: string; lastName: string; walls: [number, number, number, number] }> = [
+  { lane: 2, firstName: "Riley", lastName: "Cole", walls: [11.08, 23.58, 36.58, 49.47] },
+  { lane: 3, firstName: "Skye", lastName: "Marsh", walls: [11.4, 24.05, 36.33, 49.22] },
+  { lane: 4, firstName: "Quinn", lastName: "Hart", walls: [11.02, 23.64, 36.4, 49.31] },
+  { lane: 5, firstName: "Nora", lastName: "Vale", walls: [11.3, 23.5, 36.47, 49.11] },
+  { lane: 6, firstName: "Ava", lastName: "Reyes", walls: [11.35, 23.9, 36.6, 49.08] },
+  { lane: 7, firstName: "June", lastName: "Park", walls: [11.28, 23.8, 36.62, 49.39] },
+];
+const RECORD = [11.4, 23.85, 36.55, 49.1];
+/** Ava's lane, counting from zero. */
+export const DEMO_STAR = 5;
 
 export function createDemoHeat(): {
   heatName: string;
@@ -49,89 +27,61 @@ export function createDemoHeat(): {
   ghosts: GhostSpec[];
 } {
   const lanes = Array.from({ length: NUM_LANES }, (_, index) => emptyLane(index));
-  lanes[2] = lane(2, {
-    firstName: "Sydney",
-    lastName: "Gale",
-    time: 57.9,
-    splits: pair(27.8, 30.1),
-    meetName: "New Year Meet",
-    date: "2026-01-18",
-  });
-  lanes[3] = lane(3, {
-    firstName: "Mady",
-    lastName: "Gale",
-    time: 58.42,
-    splits: pair(28.1, 30.32),
-    meetName: "New Year Meet",
-    date: "2026-01-18",
-    history: [
-      {
-        id: "mady-2025",
-        date: "2025-11-09",
-        meetName: "November Invitational",
-        timeInSeconds: 65.45,
-        splits: pair(31.2, 34.25),
-        eventName: "100 Freestyle SCY",
-        course: "SCY",
-        stroke: "freestyle",
-      },
-    ],
-  });
-  lanes[4] = lane(4, {
-    firstName: "Lilly",
-    lastName: "Gale",
-    time: 62.15,
-    splits: pair(29.8, 32.35),
-    meetName: "New Year Meet",
-    date: "2026-01-18",
-  });
-  const ghosts: GhostSpec[] = [
-    {
-      id: "past-mady",
-      mode: "past-self",
-      label: "Mady · 2025",
-      timeInSeconds: 65.45,
-      splits: pair(31.2, 34.25),
-      lengths: 4,
-      stroke: "freestyle",
+  for (const swimmer of FIELD) {
+    const index = swimmer.lane - 1;
+    const splits = splitsFromCumulative(swimmer.walls, 25);
+    lanes[index] = {
+      ...emptyLane(index, "SCY"),
+      color: LANE_COLORS[index]!,
+      query: `${swimmer.firstName} ${swimmer.lastName[0]}.`,
+      firstName: swimmer.firstName,
+      lastName: swimmer.lastName,
+      isMinor: true,
+      visibility: "private",
+      eventName: "100 Freestyle SCY",
       course: "SCY",
-      laneIndex: 3,
-      color: "#e2e8f0",
-      meetName: "November Invitational",
-      date: "2025-11-09",
-    },
-    {
-      id: "other-riley",
-      mode: "swimmer",
-      label: "Riley C. · 2024",
-      timeInSeconds: 59.8,
-      splits: pair(28.9, 30.9),
-      lengths: 4,
       stroke: "freestyle",
-      course: "SCY",
-      laneIndex: 5,
-      color: "#fde68a",
-      meetName: "City Finals",
-      date: "2024-12-07",
-    },
-    {
-      id: "cut-aa",
-      mode: "cut",
-      label: "AA Cut 55.00",
-      timeInSeconds: 55,
-      splits: [],
+      timeInSeconds: swimmer.walls[3],
       lengths: 4,
-      stroke: "freestyle",
-      course: "SCY",
-      laneIndex: null,
-      color: "#fbbf24",
-    },
-  ];
+      splits,
+      splitsText: splits.map((split) => split.splitTime.toFixed(2)).join(", "),
+      meetName: "Winter Finals",
+      date: "2026-12-12",
+      history:
+        index === DEMO_STAR
+          ? [
+              {
+                id: "ava-prelims",
+                date: "2026-12-11",
+                meetName: "Prelims",
+                timeInSeconds: 49.94,
+                splits: splitsFromCumulative([11.52, 24.2, 37.05, 49.94], 25),
+                eventName: "100 Freestyle SCY",
+                course: "SCY",
+                stroke: "freestyle",
+              },
+            ]
+          : [],
+    };
+  }
   return {
-    heatName: "100 Yard Freestyle",
+    heatName: "100 Yard Freestyle Final",
     course: "SCY",
     lanes,
-    ghosts,
+    ghosts: [
+      {
+        id: "pool-record",
+        mode: "cut",
+        label: "Pool Record 49.10",
+        timeInSeconds: 49.1,
+        splits: splitsFromCumulative(RECORD, 25),
+        lengths: 4,
+        stroke: "freestyle",
+        course: "SCY",
+        laneIndex: null,
+        color: "#fbbf24",
+      },
+    ],
   };
 }
 

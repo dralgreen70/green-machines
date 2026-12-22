@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PoolCanvas, type LiveRace, type RenderMode } from "@/components/race/PoolCanvas";
-import { SAMPLE_CSV, SAMPLE_MEET, createDemoHeat } from "@/lib/race/demo";
+import { DEMO_STAR, SAMPLE_CSV, SAMPLE_MEET, createDemoHeat } from "@/lib/race/demo";
+import { LiveSound } from "@/lib/race/render/liveSound";
 import { drawBroadcastFrame, prepareBroadcast } from "@/lib/race/render/broadcast";
 import { load3D } from "@/lib/race/render3d";
 import {
@@ -195,7 +196,37 @@ export default function RaceStudio() {
   const projection = useMemo(() => projectRace(model, elapsed), [model, elapsed]);
   const activeCount = lanes.filter(laneIsActive).length;
 
+  const soundRef = useRef<LiveSound | null>(null);
+  const [soundOn, setSoundOn] = useState(true);
+  useEffect(() => {
+    const sound = new LiveSound();
+    soundRef.current = sound;
+    try {
+      if (localStorage.getItem("lanereel-sound") === "off") {
+        sound.setOn(false);
+        setSoundOn(false);
+      }
+    } catch {
+      /* private browsing: sound stays on */
+    }
+    return () => {
+      sound.dispose();
+      soundRef.current = null;
+    };
+  }, []);
+  const chooseSound = (on: boolean) => {
+    soundRef.current?.unlock();
+    soundRef.current?.setOn(on);
+    setSoundOn(on);
+    try {
+      localStorage.setItem("lanereel-sound", on ? "on" : "off");
+    } catch {
+      /* the choice still works for this visit */
+    }
+  };
+
   const onFrame = useCallback((nextElapsed: number, nextPlaying: boolean) => {
+    soundRef.current?.sync(liveRef.current.model, nextElapsed, nextPlaying);
     setElapsed(nextElapsed);
     setPlaying(nextPlaying);
   }, []);
@@ -257,13 +288,27 @@ export default function RaceStudio() {
     setGhosts(demo.ghosts);
     setHeatName(demo.heatName);
     setCourse(demo.course);
-    setSelected(3);
-    setHistoryId("mady-2025");
+    setSelected(DEMO_STAR);
+    setHistoryId("ava-prelims");
     liveRef.current.clock.elapsed = at;
     liveRef.current.clock.playing = false;
     setElapsed(at);
     setPlaying(false);
   }, []);
+
+  /** An empty pool to fill with your own swimmers. */
+  const startBlank = () => {
+    setLanes(Array.from({ length: NUM_LANES }, (_, index) => emptyLane(index, course)));
+    setGhosts([]);
+    setHeatName("My race");
+    setSelected(3);
+    setHistoryId("");
+    liveRef.current.clock.elapsed = 0;
+    liveRef.current.clock.playing = false;
+    setElapsed(0);
+    setPlaying(false);
+    document.getElementById("lanes")?.scrollIntoView({ behavior: "smooth" });
+  };
 
   const applySetup = useCallback((setup: ReturnType<typeof shareFromModel>) => {
     setHeatName(setup.event);
@@ -311,6 +356,9 @@ export default function RaceStudio() {
           else applySetup(decoded);
         })
         .catch(() => setShareMessage("Could not open that share link."));
+    } else {
+      // Nobody should land on an empty pool.
+      applyDemo(0);
     }
     setReady(true);
   }, [applyDemo, applySetup]);
@@ -322,6 +370,7 @@ export default function RaceStudio() {
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
       event.preventDefault();
       const clock = liveRef.current.clock;
+      soundRef.current?.unlock();
       if (clock.elapsed >= projectRace(liveRef.current.model, 0).duration - 0.05) {
         clock.elapsed = 0;
       }
@@ -462,6 +511,7 @@ export default function RaceStudio() {
   }
 
   function togglePlay() {
+    soundRef.current?.unlock();
     const clock = liveRef.current.clock;
     const duration = projectRace(liveRef.current.model, 0).duration;
     if (clock.elapsed >= duration - 0.05) clock.elapsed = 0;
@@ -471,6 +521,7 @@ export default function RaceStudio() {
   }
 
   function restart() {
+    soundRef.current?.unlock();
     liveRef.current.clock.elapsed = 0;
     liveRef.current.clock.playing = activeCount > 0;
     setElapsed(0);
@@ -665,13 +716,22 @@ export default function RaceStudio() {
               A 10-lane heat with animated swimmers, a broadcast board, ghosts, and a vertical video for the family chat.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => applyDemo(24)}
-            className="rounded-full bg-green-700 px-4 py-2 text-sm font-bold text-white shadow hover:bg-green-800"
-          >
-            Load demo heat
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={startBlank}
+              className="rounded-full bg-green-700 px-4 py-2 text-sm font-bold text-white shadow hover:bg-green-800"
+            >
+              Build your own race
+            </button>
+            <button
+              type="button"
+              onClick={() => applyDemo(0)}
+              className="rounded-full border border-slate-300 bg-white px-4 py-2 text-sm font-bold text-slate-700 hover:border-slate-400"
+            >
+              Demo race
+            </button>
+          </div>
         </div>
 
         <section className="overflow-hidden rounded-3xl border border-slate-800 bg-slate-950 text-white shadow-2xl">
@@ -702,7 +762,23 @@ export default function RaceStudio() {
               <div className="font-mono text-3xl tabular-nums">{formatTime(elapsed)}</div>
             </div>
           </div>
+          <div className="relative">
           <PoolCanvas liveRef={liveRef} onFrame={onFrame} focusLane={selected} mode={mode} onMode={chooseMode} />
+            {ready && !playing && elapsed === 0 && activeCount > 0 && (
+              <div className="pointer-events-none absolute inset-x-0 top-0 grid aspect-[1040/620] place-items-center">
+                <button
+                  type="button"
+                  onClick={togglePlay}
+                  className="pointer-events-auto flex items-center gap-3 rounded-full bg-emerald-400 px-6 py-4 text-lg font-black text-emerald-950 shadow-2xl hover:bg-emerald-300"
+                >
+                  <svg viewBox="0 0 24 24" className="h-6 w-6" fill="currentColor" aria-hidden>
+                    <path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z" />
+                  </svg>
+                  Start the race
+                </button>
+              </div>
+            )}
+          </div>
           <div className={`grid gap-px bg-slate-800 sm:grid-cols-2 ${projection.standings.length > 3 ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}>
             {projection.standings.length === 0 ? (
               <div className="bg-slate-900 px-4 py-3 text-sm text-slate-400 sm:col-span-2 lg:col-span-4">
@@ -764,6 +840,14 @@ export default function RaceStudio() {
             className="rounded-xl bg-green-600 px-4 py-2 text-sm font-bold text-white disabled:bg-slate-300"
           >
             {playing ? "Pause" : "Play"}
+          </button>
+          <button
+            type="button"
+            aria-pressed={soundOn}
+            onClick={() => chooseSound(!soundOn)}
+            className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-bold text-slate-700 hover:border-slate-400"
+          >
+            {soundOn ? "Sound on" : "Sound off"}
           </button>
           <input
             aria-label="Race timeline"

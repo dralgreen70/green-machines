@@ -43,7 +43,7 @@ const STEPS = [
 
 const PROMISES = [
   "Shared pages show first name and last initial only.",
-  "The demo on this page is a made-up swimmer, never a real kid.",
+  "The demo races use made-up swimmers, never real kids.",
   "Results files are read on your device; only your swimmer's swims are sent.",
   "Nothing is imported until you check it.",
 ];
@@ -95,7 +95,7 @@ export default function Home() {
               <HeroReel />
             </div>
             <figcaption className="mt-3 text-center text-xs text-slate-400">
-              Demo swimmer racing her old best · drawn live, not a video
+              Made-up swimmers in a 0.03 second finish · drawn live, not a video
             </figcaption>
           </figure>
         </div>

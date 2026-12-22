@@ -3,12 +3,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { drawBroadcastFrame, prepareBroadcast } from "@/lib/race/render/broadcast";
 import { load3D } from "@/lib/race/render3d";
+import { renderSoundtrack } from "@/lib/race/render/audio";
+import { playThroughSilentSwitch } from "@/lib/race/render/liveSound";
 import { demoRaceModel } from "@/lib/home/demo";
 
 /**
  * The homepage's looping demo race, drawn live by the same renderer as the
- * Race Studio and the exported videos. Silent, and paused when off screen
- * or when the visitor prefers reduced motion.
+ * Race Studio and the exported videos. Silent until someone turns the sound
+ * on, and paused when off screen or when the visitor prefers reduced motion.
  */
 export default function HeroReel() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -19,6 +21,9 @@ export default function HeroReel() {
   const [paused, setPaused] = useState(false);
   const [visible, setVisible] = useState(true);
   const timeRef = useRef(0);
+  /** The soundtrack, looping with the picture once someone turns it on. */
+  const audioRef = useRef<{ ctx: AudioContext; startedAt: number } | null>(null);
+  const [sound, setSound] = useState<"off" | "loading" | "on">("off");
 
   // Reduced motion: hold on the finish instead of playing.
   useEffect(() => {
@@ -36,6 +41,46 @@ export default function HeroReel() {
     return () => observer.disconnect();
   }, []);
 
+  useEffect(() => () => void audioRef.current?.ctx.close(), []);
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio || sound !== "on") return;
+    if (paused || !visible) void audio.ctx.suspend();
+    else void audio.ctx.resume();
+  }, [paused, visible, sound]);
+
+  const toggleSound = async () => {
+    if (sound === "loading") return;
+    if (sound === "on") {
+      void audioRef.current?.ctx.close();
+      audioRef.current = null;
+      setSound("off");
+      return;
+    }
+    // The context has to start inside the tap; the soundtrack follows.
+    playThroughSilentSwitch();
+    const ctx = new AudioContext();
+    void ctx.resume();
+    setSound("loading");
+    const buffer = await renderSoundtrack(broadcast).catch(() => null);
+    if (!buffer) {
+      void ctx.close();
+      setSound("off");
+      return;
+    }
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.loop = true;
+    source.connect(ctx.destination);
+    const startedAt = ctx.currentTime + 0.05;
+    source.start(startedAt);
+    // From the top, so they hear the start.
+    timeRef.current = 0;
+    audioRef.current = { ctx, startedAt };
+    setPaused(false);
+    setSound("on");
+  };
+
   useEffect(() => {
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext("2d");
@@ -51,7 +96,11 @@ export default function HeroReel() {
     let frame = 0;
     let last = performance.now();
     const tick = (now: number) => {
-      timeRef.current = (timeRef.current + Math.min(0.1, (now - last) / 1000)) % broadcast.timeline.total;
+      const audio = audioRef.current;
+      // With sound on, the picture follows the sound.
+      timeRef.current = audio
+        ? Math.max(0, audio.ctx.currentTime - audio.startedAt) % broadcast.timeline.total
+        : (timeRef.current + Math.min(0.1, (now - last) / 1000)) % broadcast.timeline.total;
       last = now;
       draw();
       frame = requestAnimationFrame(tick);
@@ -71,8 +120,16 @@ export default function HeroReel() {
         height={1280}
         className="block aspect-[9/16] w-full rounded-[1.6rem] bg-slate-900"
         role="img"
-        aria-label="Demo replay: a swimmer races a ghost of her old best time in the 100 yard freestyle and drops 2.44 seconds."
+        aria-label="Demo replay: six swimmers trade the lead in a 100 yard freestyle final, decided by three hundredths of a second."
       />
+      <button
+        type="button"
+        aria-pressed={sound === "on"}
+        onClick={() => void toggleSound()}
+        className="absolute bottom-3 left-3 h-10 rounded-full bg-black/55 px-4 text-sm font-bold text-white backdrop-blur hover:bg-black/70"
+      >
+        {sound === "on" ? "Sound off" : sound === "loading" ? "One moment…" : "Tap for sound"}
+      </button>
       <button
         type="button"
         onClick={() => setPaused((p) => !p)}
