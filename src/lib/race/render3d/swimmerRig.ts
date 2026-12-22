@@ -4,7 +4,7 @@ import type { ArmPose, BodyPose, LegPose } from "./motion";
 import { poolMaterial, SUN, type PoolUniforms } from "./shaders";
 import { BONE_NAMES, BROW, EYE, JOINTS, MOUTH } from "./swimmerModel";
 
-type BoneName = (typeof BONE_NAMES)[number];
+export type BoneName = (typeof BONE_NAMES)[number];
 type P3 = readonly [number, number, number];
 
 const PARENT: Record<BoneName, BoneName | null> = {
@@ -29,7 +29,7 @@ const f = (n: number) => n.toFixed(5);
 const BODY_HEADER = /* glsl */ `
 uniform vec3 uSkin; uniform vec3 uAccent; uniform float uWet;
 varying float vRegion;
-float gSuit, gCap, gLens, gGasket, gSkin, gLip;
+float gSuit, gCap, gLens, gGasket, gSkin, gLip, gDrops;
 float band(float d, float w){ float a = max(fwidth(d), 0.0004); return 1.0 - smoothstep(w - a, w + a, abs(d)); }
 float side(float d){ float a = max(fwidth(d), 0.0004); return smoothstep(-a, a, d); }
 void readBody(vec3 r){
@@ -93,9 +93,13 @@ const BODY_COLOR = /* glsl */ `
 
 const BODY_ROUGH = /* glsl */ `
   float beads = smoothstep(0.62, 0.74, vnoise(vRest.xz * 210.0 + vRest.y * 170.0)) * uWet;
+  // Bigger drops cling to whatever has just come out of the water.
+  float out_ = smoothstep(0.015, 0.09, vWorld.y) * smoothstep(0.75, 0.5, vWorld.y) * uWet;
+  float cells = vnoise(vec2(vRest.z * 105.0 + vRest.y * 38.0, vRest.x * 120.0 - vRest.y * 95.0));
+  gDrops = out_ * gSkin * smoothstep(0.76, 0.88, cells) * smoothstep(9.0, 3.0, length(vViewPosition));
   float film = fbm(vRest.xz * 26.0 + vRest.y * 19.0);
   float skinRough = mix(0.60, 0.34 + 0.24 * film, uWet) - 0.10 * beads;
-  roughnessFactor = skinRough;
+  roughnessFactor = mix(skinRough, 0.06, gDrops);
   roughnessFactor = mix(roughnessFactor, mix(0.72, 0.42 + 0.2 * film, uWet), gSuit);
   roughnessFactor = mix(roughnessFactor, 0.26 + 0.12 * film, gCap);
   roughnessFactor = mix(roughnessFactor, 0.05, gLens);
@@ -105,15 +109,15 @@ const BODY_ROUGH = /* glsl */ `
 /** A thin film of water over skin, suit and cap: sharp highlights above a softer surface. */
 const BODY_COAT = /* glsl */ `
   float sheet = 0.55 + 0.45 * smoothstep(0.35, 0.65, fbm(vRest.xz * 9.0 + vRest.y * 12.0));
-  material.clearcoat = clamp(uWet * sheet * (gSkin * 0.75 + gSuit * 0.22) + gCap * mix(0.35, 0.9, uWet) + gLens, 0.0, 1.0);
-  material.clearcoatRoughness = mix(mix(0.24, 0.12, sheet), 0.05, max(gLens, gCap * 0.6));
+  material.clearcoat = clamp(uWet * sheet * (gSkin * 0.75 + gSuit * 0.22) + gCap * mix(0.35, 0.9, uWet) + gLens + gDrops, 0.0, 1.0);
+  material.clearcoatRoughness = mix(mix(0.24, 0.12, sheet), 0.05, max(max(gLens, gDrops), gCap * 0.6));
 `;
 
 const BODY_NORMAL = /* glsl */ `
   {
     // Pores, water beads, cap wrinkles and knit, as a fine height map.
     float near = smoothstep(7.0, 1.5, length(vViewPosition));
-    float h = gSkin * (0.00007 * vnoise(vRest.xz * 520.0 + vRest.y * 430.0) + 0.00022 * uWet * smoothstep(0.66, 0.8, vnoise(vRest.xz * 210.0 + vRest.y * 170.0)))
+    float h = gSkin * (0.00007 * vnoise(vRest.xz * 520.0 + vRest.y * 430.0) + 0.00022 * uWet * smoothstep(0.66, 0.8, vnoise(vRest.xz * 210.0 + vRest.y * 170.0)) + 0.0006 * gDrops)
       + gCap * 0.0012 * fbm(vec2(vRest.x * 26.0, vRest.z * 9.0 + vRest.y * 30.0))
       + gSuit * 0.0022 * fbm(vec2(vRest.x * 30.0, atan(vRest.y, abs(vRest.z)) * 2.4));
     h *= near;
@@ -147,6 +151,8 @@ export class SwimmerRig {
   private accent = { value: new THREE.Color("#22d3ee") };
   private skin = { value: new THREE.Color("#d3a084") };
   private wet = { value: 1 };
+  /** Hand shapes, right then left; see ArmPose.grip. */
+  private grip = { value: new THREE.Vector2() };
   readonly ghost: boolean;
 
   constructor(uniforms: PoolUniforms, ghost: boolean) {
@@ -167,8 +173,20 @@ export class SwimmerRig {
     const material = ghost
       ? new THREE.MeshStandardMaterial({ roughness: 0.42, metalness: 0 })
       : new THREE.MeshPhysicalMaterial({ roughness: 0.42, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.15 });
-    const own = { uSkin: this.skin, uAccent: this.accent, uWet: this.wet };
-    const region = { vertexHeader: "attribute float aRegion; varying float vRegion;", vertex: "vRegion = aRegion;" };
+    const own = { uSkin: this.skin, uAccent: this.accent, uWet: this.wet, uGrip: this.grip };
+    const region = {
+      vertexHeader: "attribute float aRegion; varying float vRegion; uniform vec2 uGrip;",
+      // Shape the fingers in the rest pose, where the arms point straight out to the sides.
+      vertex: `vRegion = aRegion;
+        float finger = max(0.0, abs(position.z) - 0.775);
+        if (finger > 0.0) {
+          float grip = position.z > 0.0 ? uGrip.x : uGrip.y;
+          float press = max(grip, 0.0), loose = max(-grip, 0.0);
+          transformed.x += (position.x - 0.452) * smoothstep(0.0, 0.09, finger) * (0.18 * press - 0.10 * loose);
+          transformed.y -= finger * finger * (1.0 * press + 4.2 * loose);
+          transformed.z -= sign(position.z) * finger * finger * 1.3 * loose;
+        }`,
+    };
     if (ghost) {
       material.transparent = true;
       material.opacity = 0.5;
@@ -204,17 +222,25 @@ export class SwimmerRig {
     this.root.add(this.mesh);
   }
 
-  setColor(color: string): void {
+  setLook(color: string, skin: string): void {
     this.accent.value.set(color);
+    this.skin.value.set(skin);
   }
 
   head(out: THREE.Vector3): THREE.Vector3 {
     return this.by.head.getWorldPosition(out);
   }
 
+  /** Where a joint, or a point part way to another one, is in the pool. */
+  joint(name: BoneName, out: THREE.Vector3, toward?: BoneName, share = 0.5): THREE.Vector3 {
+    out.setFromMatrixPosition(this.by[name].matrixWorld);
+    return toward ? out.lerp(t1.setFromMatrixPosition(this.by[toward].matrixWorld), share) : out;
+  }
+
   apply(pose: BodyPose, laneZ: number): void {
     const { root, by } = this;
     this.wet.value = pose.wet;
+    this.grip.value.set(pose.arms[0].grip ?? 0, pose.arms[1].grip ?? 0);
     root.position.set(pose.x, pose.y, laneZ);
     root.quaternion
       .setFromAxisAngle(Y, pose.yaw)

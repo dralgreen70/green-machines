@@ -5,9 +5,10 @@ import type { SceneInput } from "../render/scene";
 import type { Course } from "../types";
 import { Bloom } from "./bloom";
 import type { Shot } from "./cameras";
+import { waterContact } from "./contact";
 import { swimmerEffects, type EffectSink } from "./effects";
 import { hallEnvironment } from "./environment";
-import { EDGE, POOL_W, laneCenter } from "./layout";
+import { EDGE, POOL_W, laneCenter, skinTone } from "./layout";
 import { bodyPose, HEAD_X } from "./motion";
 import type { Quality } from "./quality";
 import { Scoreboard } from "./scoreboard";
@@ -757,10 +758,11 @@ export class RaceStage {
       const pose = bodyPose(s, L, { ready: input.ready, place: input.places?.get(s.laneIndex) });
       const rig = s.ghost ? this.rig("ghost", ghost++) : this.rig("real", real++);
       rig.root.visible = true;
-      rig.setColor(s.color);
+      rig.setLook(s.color, skinTone(s.laneIndex));
       rig.apply(pose, z);
       if (!s.ghost) {
         swimmerEffects(s, L, z, pose.x, sink);
+        waterContact(rig, pose, s.laneIndex, s.progress.elapsed, Math.max(0, s.progress.elapsed - s.finalTime), sink);
         if (movers < MOVERS && pose.stroking > 0.02 && !s.progress.finished)
           swim[movers++]!.set(pose.x + pose.heading * HEAD_X, z, pose.heading, pose.stroking);
       }

@@ -23,6 +23,8 @@ export interface ArmPose {
   twist: number;
   /** Wrist bend; positive curls the hand toward the palm side. */
   bend: number;
+  /** Hand shape: 1 firm and slightly spread to press on the water, -1 loose, 0 flat. */
+  grip?: number;
   /** Hand fixed to a point in the pool (block edge, wall), with a 0..1 weight. */
   plant?: { x: number; y: number; w: number };
 }
@@ -170,7 +172,7 @@ function blendArm(a: ArmPose, b: ArmPose, t: number): ArmPose {
   const out = Math.max(0, chord - 0.45) * Math.sin(Math.PI * t);
   wrist[1] -= out * 0.55;
   wrist[2] += out * 0.35;
-  return { wrist, pole: mix3(a.pole, b.pole, t), twist: mix(a.twist, b.twist, t), bend: mix(a.bend, b.bend, t), plant: b.plant ?? a.plant };
+  return { wrist, pole: mix3(a.pole, b.pole, t), twist: mix(a.twist, b.twist, t), bend: mix(a.bend, b.bend, t), grip: mix(a.grip ?? 0, b.grip ?? 0, t), plant: b.plant ?? a.plant };
 }
 
 function strokeArm(stroke: Stroke, p: number): ArmPose {
@@ -179,17 +181,17 @@ function strokeArm(stroke: Stroke, p: number): ArmPose {
   switch (stroke) {
     case "backstroke": {
       const pull = bump(p, 0, 0.5);
-      return { wrist, pole: [-0.6 * pull, 0.6, 0.4], twist: 0.9 * pull, bend: 0 };
+      return { wrist, pole: [-0.6 * pull, 0.6, 0.4], twist: 0.9 * pull, bend: 0.12 * bump(p, 0, 0.24), grip: bump(p, -0.06, 0.52) - 0.8 * bump(p, 0.54, 0.96) };
     }
     case "butterfly": {
       const rec = bump(p, 0.45, 1);
-      return { wrist, pole: [-0.2, 0.4 + rec, 1 - rec], twist: 1.3 * bump(p, 0.04, 0.48), bend: 0.35 * bump(p, 0.5, 0.95) };
+      return { wrist, pole: [-0.2, 0.4 + rec, 1 - rec], twist: 1.3 * bump(p, 0.04, 0.48), bend: 0.35 * bump(p, 0.5, 0.95) + 0.2 * bump(p, 0.03, 0.27), grip: bump(p, 0, 0.48) - bump(p, 0.5, 0.96) };
     }
     case "breaststroke":
-      return { wrist, pole: [0, 0.4, 1], twist: 0.9 * bump(p, 0.02, 0.36), bend: 0 };
+      return { wrist, pole: [0, 0.4, 1], twist: 0.9 * bump(p, 0.02, 0.36), bend: 0.18 * bump(p, 0.02, 0.24), grip: bump(p, 0, 0.36) };
     default: {
       const rec = bump(p, 0.54, 1);
-      return { wrist, pole: [-0.15 * rec, 0.45 + rec * 0.75, 1 - 0.2 * rec], twist: 1.4 * bump(p, 0.04, 0.6), bend: 0.4 * rec - 0.15 * bump(p, 0.45, 0.62) };
+      return { wrist, pole: [-0.15 * rec, 0.45 + rec * 0.75, 1 - 0.2 * rec], twist: 1.4 * bump(p, 0.04, 0.6), bend: 0.4 * rec - 0.15 * bump(p, 0.45, 0.62) + 0.22 * bump(p, 0.03, 0.27), grip: bump(p, 0, 0.56) - rec };
     }
   }
 }
