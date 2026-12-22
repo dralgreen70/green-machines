@@ -9,6 +9,7 @@ import { hallEnvironment } from "./environment";
 import { EDGE, POOL_W, laneCenter } from "./layout";
 import { bodyPose, HEAD_X } from "./motion";
 import type { Quality } from "./quality";
+import { EdgeSmoother } from "./smooth";
 import { NOISE, SUN } from "./shaders";
 import { SwimmerRig } from "./swimmerRig";
 import { buildVenue } from "./venue";
@@ -266,6 +267,7 @@ export class RaceStage {
   /** The hall seen from below the surface, at half size, for the water to reflect. */
   private mirror: THREE.WebGLRenderTarget | null = null;
   private mirrorCamera = new THREE.PerspectiveCamera();
+  private smoother = new EdgeSmoother();
   private above = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.01);
   private foamTarget: THREE.WebGLRenderTarget | null = null;
   private foamScene = new THREE.Scene();
@@ -487,6 +489,7 @@ export class RaceStage {
     this.mirror = null;
     this.waterUniforms.uMirror!.value = null;
     this.bloom.dispose();
+    this.smoother.dispose();
     this.waterUniforms.uScene!.value = null;
     this.renderer.setSize(2, 2, false);
   }
@@ -725,12 +728,16 @@ export class RaceStage {
 
     /* ---- What's under the surface, for the water to bend ---- */
     if (!underwater) {
-      if (!this.refraction || this.refraction.width !== fullW || this.refraction.height !== fullH) {
+      // Ripples blur it anyway; the pixels saved on Standard pay for its edge smoothing.
+      const share = quality === "cinematic" ? 1 : 0.75;
+      const bentW = Math.ceil(fullW * share);
+      const bentH = Math.ceil(fullH * share);
+      if (!this.refraction || this.refraction.width !== bentW || this.refraction.height !== bentH) {
         this.refraction?.dispose();
-        this.refraction = new THREE.WebGLRenderTarget(fullW, fullH, { type: THREE.HalfFloatType, samples: 2 });
+        this.refraction = new THREE.WebGLRenderTarget(bentW, bentH, { type: THREE.HalfFloatType, samples: 2 });
       }
-      this.refraction.viewport.set(0, 0, width, height);
-      this.refraction.scissor.set(0, 0, width, height);
+      this.refraction.viewport.set(0, 0, width * share, height * share);
+      this.refraction.scissor.set(0, 0, width * share, height * share);
       this.water.visible = false;
       const people = this.venues.get(this.poolKey)!.children.filter((c) => c.name === "people");
       people.forEach((c) => (c.visible = false));
@@ -754,15 +761,18 @@ export class RaceStage {
     (this.waterUniforms.uResolution!.value as THREE.Vector2).set(width, height);
 
     if (quality === "cinematic") {
-      r.setRenderTarget(this.bloom.target(fullW, fullH, width, height));
+      const blur = shot.focus ? shot.blur ?? 0 : 0;
+      const distance = shot.focus ? Math.max(0.5, -point.set(...shot.focus).applyMatrix4(cam.matrixWorldInverse).z) : 1;
+      r.setRenderTarget(this.bloom.target(fullW, fullH, width, height, blur > 0.05));
       r.render(this.scene, cam);
-      this.bloom.present(r, width, height);
+      this.bloom.present(r, width, height, { distance, blur: blur > 0.05 ? blur : 0, near: cam.near, far: cam.far });
     } else {
       r.setRenderTarget(null);
       r.setViewport(0, 0, width, height);
       r.setScissor(0, 0, width, height);
       r.setScissorTest(true);
       r.render(this.scene, cam);
+      this.smoother.apply(r, width, height);
       r.setScissorTest(false);
     }
     r.shadowMap.autoUpdate = true;

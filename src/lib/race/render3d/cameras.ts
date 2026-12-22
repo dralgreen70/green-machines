@@ -15,6 +15,9 @@ export interface Shot {
   up?: V3;
   /** Lift the picture by this share of half the frame, to clear graphics. */
   lift?: number;
+  /** What the lens is focused on, and how soft everything else gets (0 to 1). Cinematic only. */
+  focus?: V3;
+  blur?: number;
 }
 
 export type StudioView = "tv" | "chase" | "underwater" | "overhead";
@@ -44,6 +47,8 @@ export function mixShots(a: Shot, b: Shot, t: number): Shot {
     target: v(a.target, b.target),
     fov: mix(a.fov, b.fov, k),
     lift: mix(a.lift ?? 0, b.lift ?? 0, k),
+    focus: a.focus && b.focus ? v(a.focus, b.focus) : a.focus ?? b.focus,
+    blur: mix(a.blur ?? 0, b.blur ?? 0, k),
   };
 }
 
@@ -149,9 +154,12 @@ export function studioShot(
     }
     case "chase": {
       const x = clamp(cx, -0.5, L - 1);
-      const wide = place([x + 0.8, 0, middle], 6.5 + across * 0.72, Math.PI + 0.3, 0.44, 40);
+      const lane = swimmers.some((s) => s.laneIndex === focusLane) ? laneCenter(focusLane) : middle;
+      const wide = { ...place([x + 0.8, 0, middle], 6.5 + across * 0.72, Math.PI + 0.3, 0.44, 40), focus: [x, 0, lane] as V3, blur: 0.6 };
       const pass = passingNow(model, raceTime, L);
-      return pass ? mixShots(wide, place(pass.target, 4.6 + pass.across * 0.5, Math.PI + 0.3, 0.4, 40), pass.push) : wide;
+      return pass
+        ? mixShots(wide, { ...place(pass.target, 4.6 + pass.across * 0.5, Math.PI + 0.3, 0.4, 40), focus: pass.target, blur: 0.85 }, pass.push)
+        : wide;
     }
     case "underwater": {
       const focus = swimmers.find((s) => s.laneIndex === focusLane) ?? swimmers[0];
@@ -173,6 +181,8 @@ export function studioShot(
       return {
         target: [eased, -0.42, z],
         fov: 68,
+        focus: [eased, -0.3, z],
+        blur: 0.8,
         position: [
           clamp(eased + distance * Math.cos(yaw), 0.3, L - 0.3),
           y,
@@ -231,6 +241,8 @@ export function broadcastShot(b: Broadcast, raceTime: number, videoTime: number)
       fov,
       position: around(pass.target, Math.max(6, pass.across / 2 / (Math.tan((fov * Math.PI) / 360) * (9 / 16))), drift, 0.46),
       lift: 0.12,
+      focus: pass.target,
+      blur: 0.7,
     };
     if (fit > 8) chase = mixShots(chase, near, pass.push);
   }
@@ -247,7 +259,7 @@ export function broadcastShot(b: Broadcast, raceTime: number, videoTime: number)
     // From the water side, so the blocks never hide the touch. Finishing at the
     // blocks means crossing to the other side of the race, so cut there.
     const yaw = finishX === 0 ? mix(0.62, 0.26, wideRace) : Math.PI + mix(0.5, 0.26, wideRace);
-    const close: Shot = { target: wall, fov, position: around(wall, Math.max(6.4, fit * 1.06), yaw, 0.4), lift: 0.1 };
+    const close: Shot = { target: wall, fov, position: around(wall, Math.max(6.4, fit * 1.06), yaw, 0.4), lift: 0.1, focus: wall, blur: 0.8 };
     const into = raceTime - (first - 1.75);
     if (finishX === 0) shot = into > 0 ? close : shot;
     else shot = mixShots(shot, close, (into + 0.8) / 2.2);
