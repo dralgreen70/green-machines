@@ -29,6 +29,8 @@ interface Account {
   /** People asking to join a swimmer this parent (or the admin) can answer for. */
   approvals: Array<{ id: number; email: string; swimmer: string; mine: boolean }>;
   email: string;
+  /** New-PB emails; null until the setting is switched on. */
+  pbEmails: boolean | null;
   isAdmin: boolean;
   swimmers: MySwimmer[];
   unclaimed: Array<{ id: number; firstName: string; lastName: string; times: number }>;
@@ -334,6 +336,29 @@ export default function AccountView() {
           </button>
         </form>
       </section>
+
+      {account.pbEmails != null && (
+        <section id="email" className={`mt-4 scroll-mt-20 ${card}`}>
+          <h2 className="text-lg font-extrabold">Emails</h2>
+          <label className="mt-3 flex cursor-pointer items-start gap-3">
+            <input
+              type="checkbox"
+              checked={account.pbEmails}
+              disabled={busy !== ""}
+              onChange={(e) =>
+                void run("pb-emails", "/api/account/email", { pbRecaps: e.target.checked }, e.target.checked ? "New PB emails are on." : "New PB emails are off.", "PATCH")
+              }
+              className="mt-1 h-5 w-5 accent-emerald-400"
+            />
+            <span>
+              <span className="block font-bold">New PB emails</span>
+              <span className="text-sm text-slate-400">
+                When a swimmer you manage or follow gets a new best, with a race against the old one. At most one email a day.
+              </span>
+            </span>
+          </label>
+        </section>
+      )}
 
       {account.isAdmin && account.unclaimed.length > 0 && (
         <section className={`mt-4 ${card} border-amber-500/40`}>

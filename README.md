@@ -81,6 +81,20 @@ apply the database updates; `/admin` shows the status and sends a test. Each acc
 gets at most 4 emails of a kind per day. Without the settings nothing is sent, and
 the admin can still make reset links by hand.
 
+### New PB emails
+
+When the weekly sync adds a swim that beats an old best, it queues a note (`PbRecap`)
+for everyone who manages or follows that swimmer. A daily Vercel job
+(`/api/cron/pb-recaps`, in `vercel.json`) sends each person one email with all of
+theirs, each with a New PB vs. Old PB race link.
+
+- **Off until you turn it on.** Look at the email and send yourself a test at `/admin`,
+  then set `PB_RECAP_EMAILS=on` and `CRON_SECRET` (any long random text) in Vercel and redeploy.
+- The same PB is never emailed twice: the database allows one row per account, swimmer,
+  event and time. Notes older than 14 days, and swims older than 30, are never sent.
+- People can turn them off at `/account` or with the link in the email, no sign-in needed.
+- Followers never see how far a swimmer is from a cut; only the people who manage them do.
+
 ## Weekly results sync
 
 `npm run sync` reads public 2026+ meet results for roster swimmers: Hy-Tek

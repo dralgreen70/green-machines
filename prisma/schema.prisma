@@ -22,6 +22,7 @@ model Swimmer {
   favorites       Favorite[]
   invites         Invite[]
   cuts            SwimmerCuts?
+  pbRecaps        PbRecap[]
 
   @@unique([firstName, lastName])
 }
@@ -94,6 +95,8 @@ model User {
   favorites    Favorite[]
   emails       EmailLog[]
   invites      Invite[]
+  emailPrefs   EmailPreference?
+  pbRecaps     PbRecap[]
 }
 
 /// A parent (or guardian) who can see and manage a swimmer. A swimmer can have several.
@@ -144,4 +147,37 @@ model EmailLog {
   user   User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, kind, sentAt])
+}
+
+/// Which optional emails an account gets. No row means the defaults.
+model EmailPreference {
+  userId    Int      @id
+  /// New personal bests of swimmers they manage or follow.
+  pbRecaps  Boolean  @default(true)
+  updatedAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// One new personal best to tell one account about. The unique key is what
+/// keeps a PB from being emailed twice, even if its row is imported again.
+model PbRecap {
+  id         Int       @id @default(autoincrement())
+  userId     Int
+  swimmerId  Int
+  swimTimeId Int
+  eventName  String
+  /// The time in hundredths of a second, so it compares exactly.
+  hundredths Int
+  /// queued, sending, sent, skipped (turned off, hidden or stale), or failed.
+  status     String    @default("queued")
+  /// Which run is sending it, so two runs can't send the same row.
+  claim      String?
+  attempts   Int       @default(0)
+  createdAt  DateTime  @default(now())
+  sentAt     DateTime?
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  swimmer    Swimmer   @relation(fields: [swimmerId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, swimmerId, eventName, hundredths])
+  @@index([status, userId])
 }

@@ -117,6 +117,14 @@ export interface Heat {
   focus: number;
 }
 
+/** The new best in the lane beside the one it beat. */
+export function newVersusOld(swimmer: Parameters<typeof pastSelfHeat>[0], fresh: PastSwim, old: PastSwim): Heat {
+  return pastSelfHeat(swimmer, [
+    { swim: old, label: "Old PB" },
+    { swim: fresh, label: "New PB" },
+  ])!;
+}
+
 const FIRST_LANE = 3;
 
 /** One swimmer against their earlier selves, a lane each. Null with fewer than two milestones. */

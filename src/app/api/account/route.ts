@@ -8,6 +8,7 @@ import { favoriteIds, hiddenSwimmers, swimmerCards } from "@/lib/auth/profiles";
 import { cutProfiles } from "@/lib/auth/cuts";
 import { hashPassword } from "@/lib/auth/password";
 import { accountRoute, fail, withUserSession } from "@/lib/auth/respond";
+import { pbEmailsOn } from "@/lib/pb/preferences";
 import { getViewer } from "@/lib/auth/viewer";
 import { safeDisplayName } from "@/lib/race/privacy";
 
@@ -94,6 +95,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       ...claims,
       favorites,
+      pbEmails: await pbEmailsOn(viewer.user.id),
       email: viewer.user.email,
       isAdmin: viewer.user.isAdmin,
       swimmers: guardians.map(({ swimmer }) => ({

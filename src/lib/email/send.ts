@@ -31,22 +31,45 @@ export function allowed(sentAt: Date[], now = Date.now()): boolean {
   return recent.length < DAILY_LIMIT && recent.every((t) => t <= now - MIN_GAP_MS);
 }
 
-/** Hand one message to Resend. Returns a reason when it wasn't accepted. */
-export async function deliver(to: string, message: Message): Promise<string | null> {
-  if (!emailConfigured()) return "Email isn't set up yet.";
+export interface Delivery {
+  /** Why it wasn't accepted, or null when it was. */
+  problem: string | null;
+  /** The service definitely turned it down, so trying again can't send it twice. */
+  refused: boolean;
+}
+
+/** Hand one message to Resend, with any extra mail headers. */
+export async function send(
+  to: string,
+  message: Message,
+  extra: { headers?: Record<string, string>; idempotencyKey?: string } = {}
+): Promise<Delivery> {
+  if (!emailConfigured()) return { problem: "Email isn't set up yet.", refused: true };
   try {
     const res = await fetch("https://api.resend.com/emails", {
       method: "POST",
-      headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from: process.env.EMAIL_FROM, to: [to], ...message }),
+      headers: {
+        Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
+        "Content-Type": "application/json",
+        ...(extra.idempotencyKey ? { "Idempotency-Key": extra.idempotencyKey } : {}),
+      },
+      body: JSON.stringify({ from: process.env.EMAIL_FROM, to: [to], ...message, ...(extra.headers ? { headers: extra.headers } : {}) }),
       signal: AbortSignal.timeout(10_000),
     });
-    if (res.ok) return null;
+    if (res.ok) return { problem: null, refused: false };
     const body = (await res.json().catch(() => ({}))) as { message?: unknown };
-    return `${res.status}: ${typeof body.message === "string" ? body.message : "the email service said no"}`;
+    return {
+      problem: `${res.status}: ${typeof body.message === "string" ? body.message : "the email service said no"}`,
+      refused: res.status < 500,
+    };
   } catch {
-    return "Couldn't reach the email service.";
+    return { problem: "Couldn't reach the email service.", refused: false };
   }
+}
+
+/** Hand one message to Resend. Returns a reason when it wasn't accepted. */
+export async function deliver(to: string, message: Message): Promise<string | null> {
+  return (await send(to, message)).problem;
 }
 
 /** Email an account, unless it has had too many of these lately. Never throws. */

@@ -150,7 +150,9 @@ async function storedTimes(swimmerId: number): Promise<StoredTime[]> {
   }
 }
 
-async function applyPlans(swimmerId: number, plans: ReturnType<typeof planSwims>): Promise<void> {
+/** Returns the ids of the swims it added. */
+async function applyPlans(swimmerId: number, plans: ReturnType<typeof planSwims>): Promise<number[]> {
+  const added: number[] = [];
   const { PrismaClient } = await import("@prisma/client");
   const prisma = new PrismaClient();
   try {
@@ -173,6 +175,7 @@ async function applyPlans(swimmerId: number, plans: ReturnType<typeof planSwims>
               course: swim.course,
             },
           });
+          added.push(created.id);
           if (splits.length) {
             await prisma.swimSplit.createMany({ data: splits.map((split) => ({ ...split, swimTimeId: created.id })) });
           }
@@ -193,6 +196,28 @@ async function applyPlans(swimmerId: number, plans: ReturnType<typeof planSwims>
         console.error(`  Could not write ${swim.eventName} on ${swim.date}: ${message}`);
       }
     }
+  } finally {
+    await prisma.$disconnect();
+  }
+  return added;
+}
+
+/**
+ * Note new bests for the people who manage or follow each swimmer; the site
+ * emails them. A problem here never fails the sync: the times are already in.
+ */
+async function queueNewBests(added: Map<number, number[]>): Promise<void> {
+  if (![...added.values()].some((ids) => ids.length)) return;
+  const { PrismaClient } = await import("@prisma/client");
+  const { queuePbRecaps } = await import("../../src/lib/pb/queue");
+  const prisma = new PrismaClient();
+  try {
+    let queued = 0;
+    for (const [swimmerId, ids] of added) queued += await queuePbRecaps(prisma, swimmerId, ids);
+    console.log(`\nnew PB emails queued: ${queued}`);
+  } catch (error) {
+    const missing = (error as { code?: unknown } | null)?.code === "P2021";
+    console.warn(missing ? "\nPB emails skipped: run Apply database updates first." : `\nPB emails skipped: ${error instanceof Error ? error.message : error}`);
   } finally {
     await prisma.$disconnect();
   }
@@ -226,7 +251,8 @@ async function finish(
   label: string,
   collected: Collected,
   roster: TrackedSwimmer[],
-  dryRun: boolean
+  dryRun: boolean,
+  added: Map<number, number[]>
 ): Promise<SourceRun> {
   const collapsed = collapseRounds(collected.swims);
   const matchedMeets = new Set(collapsed.map((swim) => swim.meetName));
@@ -247,7 +273,7 @@ async function finish(
     splitsBackfilled += plans.filter((plan) => plan.backfillSplits).length;
     updated += plans.filter((plan) => plan.updateMeet).length;
     skippedDuplicates += plans.filter((plan) => !plan.insert && !plan.backfillSplits && !plan.updateMeet).length;
-    if (!dryRun) await applyPlans(swimmerId, plans);
+    if (!dryRun) added.set(swimmerId, [...(added.get(swimmerId) ?? []), ...(await applyPlans(swimmerId, plans))]);
   }
   return {
     id,
@@ -368,6 +394,7 @@ export async function runLscSync(argv: string[]): Promise<number> {
     log: (line) => console.log(line),
   };
   const runs: SourceRun[] = [];
+  const added = new Map<number, number[]>();
   const jobs: { id: string; label: string; collect: () => Promise<Collected> }[] = [];
   if (args.source !== "north-texas") jobs.push({ id: "pacific", label: "Pacific Swimming", collect: () => collectPacific(options) });
   if (args.source !== "pacific") jobs.push({ id: "north-texas", label: "North Texas Swimming", collect: () => collectNorthTexas(options) });
@@ -379,7 +406,7 @@ export async function runLscSync(argv: string[]): Promise<number> {
         runs.push({ ...fatalRun(job.id, job.label, "every result file failed"), errors: collected.errors, meetsDiscovered: collected.meetsDiscovered });
         continue;
       }
-      runs.push(await finish(job.id, job.label, collected, swimmers, args.dryRun));
+      runs.push(await finish(job.id, job.label, collected, swimmers, args.dryRun, added));
     } catch (error) {
       console.error(`${job.label} failed: ${error instanceof Error ? error.message : error}`);
       runs.push(fatalRun(job.id, job.label, error));
@@ -387,6 +414,7 @@ export async function runLscSync(argv: string[]): Promise<number> {
   }
 
   for (const run of runs) printRun(run, args.dryRun);
+  if (!args.dryRun) await queueNewBests(added);
   const fatal = runs.filter((run) => run.fatal);
   if (fatal.length) {
     console.error(`\nSync failed: ${fatal.map((run) => run.label).join(", ")}.`);
