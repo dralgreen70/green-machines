@@ -44,7 +44,7 @@ stored; younger swimmers use a parent's account.
   and open their profile (`/swimmers/[id]`), shown as "Avery T.". No approval.
 - **Manage**: for the swimmer or their parent. Typing the full name of a swimmer
   nobody manages connects them right away. After that, a current manager approves
-  requests or shares a single-use code (`LR-XXXX-XXXX`, valid 14 days). Managers
+  requests or shares a single-use link (`/join#LR-XXXX-XXXX`, valid 14 days). Managers
   can add times, see the full name, and hide the profile from everyone else.
 - `ADMIN_EMAILS` (comma-separated, set in Vercel) can settle disputes.
 - Race Studio, shared race links and individual recap links need no account.

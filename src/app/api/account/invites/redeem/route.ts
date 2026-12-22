@@ -19,6 +19,12 @@ export async function POST(request: NextRequest) {
       await slow();
       return fail(404, "That code didn't work. It may have been used or expired; ask for a new one.");
     }
+    const already = await prisma.guardian.findUnique({
+      where: { userId_swimmerId: { userId, swimmerId: invite.swimmerId } },
+      select: { userId: true },
+    });
+    // Opening your own invite shouldn't use it up.
+    if (already) return fail(409, "You already manage that swimmer, so the invite is still good for someone else.");
     // Claim the code and add the parent together, so a code can't be used twice.
     const claimed = await prisma.$transaction(async (tx) => {
       const used = await tx.invite.updateMany({

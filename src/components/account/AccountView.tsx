@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { safeDisplayName } from "@/lib/race/privacy";
 import FavoriteButton from "./FavoriteButton";
+import InviteLink from "./InviteLink";
 import FindSwimmers, { cardDetail, type Card } from "./FindSwimmers";
 
 interface MySwimmer {
@@ -241,22 +242,7 @@ export default function AccountView() {
               </div>
               <div className="mt-4 border-t border-slate-800 pt-4">
                 {invite ? (
-                  <div className="text-sm text-slate-300">
-                    Send this code to {s.firstName} or another parent. It works once, until{" "}
-                    {new Date(invite.expiresAt).toLocaleDateString()}:
-                    <div className="mt-2 flex items-center gap-2">
-                      <code className="rounded-xl bg-slate-950 px-4 py-2 font-mono text-xl font-black tracking-widest text-emerald-300">
-                        {invite.code}
-                      </code>
-                      <button
-                        type="button"
-                        onClick={() => void navigator.clipboard?.writeText(invite.code)}
-                        className="rounded-full border border-slate-700 px-3 py-1.5 text-xs font-bold hover:border-slate-500"
-                      >
-                        Copy
-                      </button>
-                    </div>
-                  </div>
+                  <InviteLink code={invite.code} expiresAt={invite.expiresAt} swimmer={safeDisplayName(s.firstName, s.lastName)} />
                 ) : (
                   <button
                     type="button"
@@ -330,18 +316,18 @@ export default function AccountView() {
         <section className={`mt-4 ${card} border-amber-500/40`}>
           <h2 className="text-lg font-extrabold">Swimmers nobody manages yet</h2>
           <p className="mt-1 text-sm text-slate-400">
-            Admin only. Families can find and claim these themselves, or you can send them a code.
+            Admin only. Families can find and claim these themselves, or you can send them a link.
           </p>
           <ul className="mt-3 divide-y divide-slate-800">
             {account.unclaimed.map((s) => (
-              <li key={s.id} className="flex items-center justify-between gap-3 py-2.5">
+              <li key={s.id} className="flex flex-wrap items-center justify-between gap-3 py-2.5">
                 <span>
                   <span className="font-bold">{s.firstName} {s.lastName}</span>
                   <span className="ml-2 text-sm text-slate-400">{s.times} swims</span>
                 </span>
                 <span className="flex flex-wrap items-center justify-end gap-2">
                   {invites[s.id] ? (
-                    <code className="rounded-lg bg-slate-950 px-3 py-1.5 font-mono font-black text-emerald-300">{invites[s.id]!.code}</code>
+                    <InviteLink {...invites[s.id]!} swimmer={safeDisplayName(s.firstName, s.lastName)} />
                   ) : (
                     <button
                       type="button"
@@ -349,7 +335,7 @@ export default function AccountView() {
                       onClick={() => void makeInvite(s.id)}
                       className="rounded-full border border-slate-700 px-4 py-1.5 text-sm font-bold hover:border-slate-500 disabled:opacity-60"
                     >
-                      Get a code
+                      Invite their parent
                     </button>
                   )}
                   <button
