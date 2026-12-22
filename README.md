@@ -35,24 +35,23 @@ psql "$DATABASE_URL" -f prisma/migrations/20261218120000_race_studio_v2/migratio
 That migration is idempotent (`IF NOT EXISTS`). Run it before the next weekly sync:
 the sync reads every `Swimmer` column and fails until the new columns exist.
 
-## Family accounts
+## Accounts: favorites and managers
 
-Parents sign up at `/signin` with an email and password, and each account sees
-and manages only its own swimmers: the recap list, the upload roster and uploads
-are all limited to them. A second parent joins with a single-use invite code
-(`LR-XXXX-XXXX`, valid 14 days) made on `/account`.
+Anyone 13 or older can sign up at `/signin`. The birth month is checked and not
+stored; younger swimmers use a parent's account.
 
-- Apply the tables first (idempotent, safe to run twice):
+- **Favorite**: any signed-in person can search by first name, follow a swimmer
+  and open their profile (`/swimmers/[id]`), shown as "Avery T.". No approval.
+- **Manage**: for the swimmer or their parent. Typing the full name of a swimmer
+  nobody manages connects them right away. After that, a current manager approves
+  requests or shares a single-use code (`LR-XXXX-XXXX`, valid 14 days). Managers
+  can add times, see the full name, and hide the profile from everyone else.
+- `ADMIN_EMAILS` (comma-separated, set in Vercel) can settle disputes.
+- Race Studio, shared race links and individual recap links need no account.
 
-  ```bash
-  psql "$DATABASE_URL" -f prisma/migrations/20261219120000_family_accounts/migration.sql
-  ```
-
-  Until then `/account` says accounts aren't switched on yet; nothing else breaks.
-- Set `ADMIN_EMAILS` (comma-separated) in Vercel. Those accounts can claim swimmers
-  that no parent manages yet, which is how existing swimmers get their first parent.
-- The admin sign-in and the family `UPLOAD_CODE` still see every swimmer while
-  families move over.
+After a release that adds tables, run **Actions > Apply database updates** on
+GitHub. It applies every file in `prisma/migrations/`, which are all safe to run
+again. Until then the site says the feature isn't switched on yet.
 
 ## Weekly results sync
 

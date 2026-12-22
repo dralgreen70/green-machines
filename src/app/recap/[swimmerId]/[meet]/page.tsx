@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import MeetRecapView from "@/components/recap/MeetRecapView";
+import { hiddenSwimmers } from "@/lib/auth/profiles";
 import { loadSwimmerMeets } from "@/lib/recap/data";
 
 export const dynamic = "force-dynamic";
@@ -37,7 +38,9 @@ export async function generateMetadata({ params }: { params: Promise<Params> }):
 export default async function MeetRecapPage({ params }: { params: Promise<Params> }) {
   const found = await load(params);
   if (!found) notFound();
-  const others = found.meets.filter((m) => m.slug !== found.recap.slug).slice(0, 6);
+  // A link someone shared keeps working, but a hidden swimmer's other meets aren't listed.
+  const hidden = (await hiddenSwimmers()).has(found.swimmer.id);
+  const others = hidden ? [] : found.meets.filter((m) => m.slug !== found.recap.slug).slice(0, 6);
   return (
     <MeetRecapView
       swimmer={found.swimmer}

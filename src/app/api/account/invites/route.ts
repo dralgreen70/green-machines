@@ -22,7 +22,7 @@ export async function POST(request: NextRequest) {
       !mine && viewer.user.isAdmin && Number.isInteger(swimmerId)
         ? await prisma.swimmer.findFirst({ where: { id: swimmerId, guardians: { none: {} } }, select: { id: true } })
         : null;
-    if (!mine && !unclaimed) return fail(403, "You can only invite parents to your own swimmers.");
+    if (!mine && !unclaimed) return fail(403, "You can only invite people to swimmers you manage.");
     const expiresAt = new Date(Date.now() + INVITE_DAYS * 86_400_000);
     const invite = await prisma.invite.create({
       data: { code: makeInviteCode(), swimmerId, createdById: viewer.user.id, expiresAt },

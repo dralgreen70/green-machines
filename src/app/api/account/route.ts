@@ -3,6 +3,8 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { normalizeEmail, passwordProblem } from "@/lib/auth/account";
 import { CLAIM_PREFIX, parseClaim } from "@/lib/auth/claims";
+import { oldEnough, UNDER_AGE_MESSAGE } from "@/lib/auth/age";
+import { favoriteIds, hiddenSwimmers, swimmerCards } from "@/lib/auth/profiles";
 import { hashPassword } from "@/lib/auth/password";
 import { accountRoute, fail, withUserSession } from "@/lib/auth/respond";
 import { getViewer } from "@/lib/auth/viewer";
@@ -79,6 +81,9 @@ export async function GET(request: NextRequest) {
           orderBy: { firstName: "asc" },
         })
       : [];
+    const mine = new Set(guardians.map((g) => g.swimmer.id));
+    const [hidden, followed] = await Promise.all([hiddenSwimmers(), favoriteIds(viewer.user.id)]);
+    const favorites = followed && (await swimmerCards(followed.filter((id) => mine.has(id) || !hidden.has(id))));
     const claims = await openClaims(
       viewer.user.id,
       viewer.user.isAdmin,
@@ -86,6 +91,7 @@ export async function GET(request: NextRequest) {
     );
     return NextResponse.json({
       ...claims,
+      favorites,
       email: viewer.user.email,
       isAdmin: viewer.user.isAdmin,
       swimmers: guardians.map(({ swimmer }) => ({
@@ -93,17 +99,26 @@ export async function GET(request: NextRequest) {
         firstName: swimmer.firstName,
         lastName: swimmer.lastName,
         times: swimmer._count.times,
-        parents: swimmer._count.guardians,
+        managers: swimmer._count.guardians,
+        hidden: hidden.has(swimmer.id),
       })),
       unclaimed: unclaimed.map((s) => ({ id: s.id, firstName: s.firstName, lastName: s.lastName, times: s._count.times })),
     });
   });
 }
 
-/** Create an account: { email, password }. */
+/** Create an account: { email, password, birthMonth, birthYear }. The birth date is checked, never stored. */
 export async function POST(request: NextRequest) {
   return accountRoute(async () => {
-    const body = (await request.json().catch(() => ({}))) as { email?: unknown; password?: unknown };
+    const body = (await request.json().catch(() => ({}))) as {
+      email?: unknown;
+      password?: unknown;
+      birthMonth?: unknown;
+      birthYear?: unknown;
+    };
+    const ok = oldEnough(body.birthMonth, body.birthYear);
+    if (ok == null) return fail(400, "Enter the month and year you were born.");
+    if (!ok) return fail(403, UNDER_AGE_MESSAGE);
     const email = normalizeEmail(body.email);
     if (!email) return fail(400, "Enter a real email address.");
     const problem = passwordProblem(body.password);

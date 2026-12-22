@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getViewer, inScope, swimmerScope } from "@/lib/auth/viewer";
+import { hiddenSwimmers } from "@/lib/auth/profiles";
 import { publicSwimmer } from "@/lib/race/privacy";
 
 const baseSelect = {
@@ -21,6 +22,8 @@ export async function GET(request: NextRequest) {
     const present = <T extends { id: number; firstName: string; lastName: string; _count: { times: number } }>(
       swimmer: T
     ) => ({ ...publicSwimmer(swimmer, { family: inScope(scope, swimmer.id) }), _count: swimmer._count });
+    const hidden = await hiddenSwimmers();
+    const shown = (swimmer: { id: number }) => !hidden.has(swimmer.id) || inScope(scope, swimmer.id);
     const respond = (body: unknown) =>
       NextResponse.json(body, { headers: { "Cache-Control": "private, no-store" } });
     try {
@@ -28,11 +31,11 @@ export async function GET(request: NextRequest) {
         orderBy: { firstName: "asc" },
         select: { ...baseSelect, isMinor: true, visibility: true, dateOfBirth: true },
       });
-      return respond(swimmers.map(present));
+      return respond(swimmers.filter(shown).map(present));
     } catch (error) {
       console.error("Swimmer privacy columns unavailable, using private defaults", error);
       const swimmers = await prisma.swimmer.findMany({ orderBy: { firstName: "asc" }, select: baseSelect });
-      return respond(swimmers.map(present));
+      return respond(swimmers.filter(shown).map(present));
     }
   } catch (error) {
     console.error("Error fetching swimmers:", error);

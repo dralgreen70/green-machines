@@ -1,4 +1,3 @@
-import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { isAdminEmail, USER_COOKIE } from "./account";
 import { ADMIN_COOKIE, UPLOAD_COOKIE, userIdFromSession, verifySession } from "./session";
@@ -44,5 +43,10 @@ export function inScope(scope: number[] | "all", swimmerId: number): boolean {
 
 /** The account tables haven't been created in this database yet. */
 export function isMissingTable(error: unknown): boolean {
-  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2021";
+  return hasCode(error, "P2021");
+}
+
+/** Prisma's error code, read without instanceof so it holds for any copy of the client. */
+export function hasCode(error: unknown, code: string): boolean {
+  return typeof error === "object" && error !== null && (error as { code?: unknown }).code === code;
 }

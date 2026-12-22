@@ -15,10 +15,11 @@ model Swimmer {
   dateOfBirth     DateTime?
   /// Minors stay private unless a profile is deliberately marked public.
   isMinor         Boolean    @default(true)
-  /// private, team, or public. New and existing swimmers default to private.
+  /// private, team, public, or hidden. Hidden profiles open only for their managers.
   visibility      String     @default("private")
   times           SwimTime[]
   guardians       Guardian[]
+  favorites       Favorite[]
   invites         Invite[]
 
   @@unique([firstName, lastName])
@@ -77,11 +78,24 @@ model User {
   passwordHash String
   createdAt    DateTime   @default(now())
   guardians    Guardian[]
+  favorites    Favorite[]
   invites      Invite[]
 }
 
 /// A parent (or guardian) who can see and manage a swimmer. A swimmer can have several.
 model Guardian {
+  userId    Int
+  swimmerId Int
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  swimmer   Swimmer  @relation(fields: [swimmerId], references: [id], onDelete: Cascade)
+
+  @@id([userId, swimmerId])
+  @@index([swimmerId])
+}
+
+/// A swimmer an account follows. Anyone can follow; it gives no control.
+model Favorite {
   userId    Int
   swimmerId Int
   createdAt DateTime @default(now())

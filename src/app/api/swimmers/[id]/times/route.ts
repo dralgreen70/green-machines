@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { hiddenSwimmers } from "@/lib/auth/profiles";
+import { getViewer, inScope, swimmerScope } from "@/lib/auth/viewer";
 import { safeDisplayName } from "@/lib/race/privacy";
 
 export async function GET(
@@ -11,6 +13,13 @@ export async function GET(
     const swimmerId = parseInt(id);
     if (isNaN(swimmerId)) {
       return NextResponse.json({ error: "Invalid swimmer ID" }, { status: 400 });
+    }
+
+    if (
+      (await hiddenSwimmers()).has(swimmerId) &&
+      !inScope(await swimmerScope(await getViewer(request.cookies)), swimmerId)
+    ) {
+      return NextResponse.json([]);
     }
 
     const searchParams = request.nextUrl.searchParams;

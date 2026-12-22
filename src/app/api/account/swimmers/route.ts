@@ -2,18 +2,19 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { cleanName } from "@/lib/auth/account";
 import { CLAIM_PREFIX, claimStatus, matchTypedName, MAX_CLAIMS, MAX_FAMILY } from "@/lib/auth/claims";
-import { safeDisplayName } from "@/lib/race/privacy";
+import { HIDDEN, hiddenSwimmers, swimmerCards } from "@/lib/auth/profiles";
 import { accountRoute, fail, slow } from "@/lib/auth/respond";
 import { getViewer } from "@/lib/auth/viewer";
 
 /**
- * Add a swimmer to your family.
+ * Manage a swimmer: for the swimmer, or their parent. Everyone else follows
+ * them as a favorite instead.
  *
  * { firstName, lastName } looks for the swimmer first. If their times are
- * already here, the answer is `matches` for the parent to pick from; then
- *   { firstName, lastName, confirmId } connects them, or asks the current parent if there is one, and
+ * already here, the answer is `matches` to pick from; then
+ *   { firstName, lastName, confirmId } connects them, or asks their current manager if there is one, and
  *   { firstName, lastName, isNew: true } adds a different swimmer instead.
- * { claimId } (admins only) takes a swimmer no parent manages yet.
+ * { claimId } (admins only) takes a swimmer nobody manages yet.
  */
 export async function POST(request: NextRequest) {
   return accountRoute(async () => {
@@ -30,12 +31,12 @@ export async function POST(request: NextRequest) {
 
     if (body.claimId != null) {
       const swimmerId = Number(body.claimId);
-      if (!viewer.user.isAdmin) return fail(403, "Ask that swimmer's parent for an invite code.");
+      if (!viewer.user.isAdmin) return fail(403, "Only the LaneReel admin can do that.");
       const swimmer = await prisma.swimmer.findFirst({
         where: { id: swimmerId, guardians: { none: {} } },
         select: { id: true },
       });
-      if (!swimmer) return fail(404, "That swimmer already has a parent on LaneReel.");
+      if (!swimmer) return fail(404, "Someone already manages that swimmer.");
       await prisma.guardian.create({ data: { userId, swimmerId } });
       return NextResponse.json({ ok: true, swimmerId });
     }
@@ -52,11 +53,11 @@ export async function POST(request: NextRequest) {
       // Only a swimmer whose full name they typed, so ids can't be tried in turn.
       const pick = matches.find((s) => s.id === Number(body.confirmId));
       if (!pick) return fail(404, "Type your swimmer's full name again.");
-      if (pick.guardians.some((g) => g.userId === userId)) return fail(409, "That swimmer is already in your family.");
+      if (pick.guardians.some((g) => g.userId === userId)) return fail(409, "You already manage that swimmer.");
       if (!pick.guardians.length) {
         const mine = await prisma.guardian.count({ where: { userId } });
         if (mine >= MAX_FAMILY && !viewer.user.isAdmin) {
-          return fail(429, "That's a lot of swimmers for one family. Contact us and we'll help.");
+          return fail(429, "That's a lot of swimmers for one account. Contact us and we'll help.");
         }
         await prisma.guardian.create({ data: { userId, swimmerId: pick.id } });
         return NextResponse.json({ ok: true, swimmerId: pick.id });
@@ -76,25 +77,10 @@ export async function POST(request: NextRequest) {
     if (matches.length && body.isNew !== true) {
       await slow();
       const others = matches.filter((s) => !s.guardians.some((g) => g.userId === userId));
-      if (!others.length) return fail(409, "That swimmer is already in your family.");
-      const found = await Promise.all(
-        others.slice(0, 5).map(async (s) => {
-          const [times, last] = await Promise.all([
-            prisma.swimTime.count({ where: { swimmerId: s.id } }),
-            prisma.swimTime.findFirst({
-              where: { swimmerId: s.id },
-              orderBy: { date: "desc" },
-              select: { meetName: true, date: true },
-            }),
-          ]);
-          return {
-            id: s.id,
-            displayName: safeDisplayName(s.firstName, s.lastName),
-            times,
-            lastMeet: last ? { name: last.meetName, date: last.date } : null,
-            hasParent: s.guardians.length > 0,
-          };
-        })
+      if (!others.length) return fail(409, "You already manage that swimmer.");
+      const hidden = await hiddenSwimmers();
+      const found = (await swimmerCards(others.slice(0, 5).map((s) => s.id))).map((card) =>
+        hidden.has(card.id) ? { ...card, times: 0, lastMeet: null } : card
       );
       return NextResponse.json({ matches: found });
     }
@@ -111,7 +97,7 @@ export async function POST(request: NextRequest) {
   });
 }
 
-/** Take a swimmer out of your family, for example after picking the wrong one: { swimmerId }. */
+/** Stop managing a swimmer, for example after picking the wrong one: { swimmerId }. */
 export async function DELETE(request: NextRequest) {
   return accountRoute(async () => {
     const viewer = await getViewer(request.cookies);
@@ -119,12 +105,29 @@ export async function DELETE(request: NextRequest) {
     const body = (await request.json().catch(() => ({}))) as { swimmerId?: unknown };
     const swimmerId = Number(body.swimmerId);
     if (!Number.isInteger(swimmerId)) return fail(400, "Pick a swimmer.");
-    // Codes this parent handed out stop working too.
+    // Codes this account handed out stop working too.
     const [removed] = await prisma.$transaction([
       prisma.guardian.deleteMany({ where: { userId: viewer.user.id, swimmerId } }),
       prisma.invite.deleteMany({ where: { createdById: viewer.user.id, swimmerId, usedAt: null } }),
     ]);
-    if (!removed.count) return fail(404, "That swimmer isn't in your family.");
+    if (!removed.count) return fail(404, "You don't manage that swimmer.");
+    return NextResponse.json({ ok: true });
+  });
+}
+
+/** Hide a profile you manage from everyone else, or show it again: { swimmerId, hidden }. */
+export async function PATCH(request: NextRequest) {
+  return accountRoute(async () => {
+    const viewer = await getViewer(request.cookies);
+    if (!viewer.user) return fail(401, "Sign in first.");
+    const body = (await request.json().catch(() => ({}))) as { swimmerId?: unknown; hidden?: unknown };
+    const swimmerId = Number(body.swimmerId);
+    if (!Number.isInteger(swimmerId) || typeof body.hidden !== "boolean") return fail(400, "Pick a swimmer.");
+    const changed = await prisma.swimmer.updateMany({
+      where: { id: swimmerId, guardians: { some: { userId: viewer.user.id } } },
+      data: { visibility: body.hidden ? HIDDEN : "private" },
+    });
+    if (!changed.count) return fail(404, "You don't manage that swimmer.");
     return NextResponse.json({ ok: true });
   });
 }

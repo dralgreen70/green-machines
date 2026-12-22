@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { cookies } from "next/headers";
 import ProfileView from "@/components/recap/ProfileView";
-import { getViewer, inScope, swimmerScope } from "@/lib/auth/viewer";
+import FavoriteButton from "@/components/account/FavoriteButton";
+import { canOpenProfile, favoriteIds } from "@/lib/auth/profiles";
+import { getViewer } from "@/lib/auth/viewer";
 import { loadSwimmerMeets } from "@/lib/recap/data";
 import { meetDates } from "@/lib/recap/recap";
 import { progressFor } from "@/lib/recap/profile";
@@ -15,22 +17,23 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-/** A swimmer's bests, progress and meets. Only their family can open it. */
+/** A swimmer's bests, progress and meets, for anyone signed in unless it's hidden. */
 export default async function SwimmerProfile({ params }: { params: Promise<{ id: string }> }) {
   const id = Number((await params).id);
   const viewer = await getViewer(await cookies());
-  const allowed = Number.isInteger(id) && id > 0 && inScope(await swimmerScope(viewer), id);
+  const allowed = Number.isInteger(id) && id > 0 && (await canOpenProfile(viewer, id));
   const found = allowed ? await loadSwimmerMeets(id) : null;
+  const followed = found && viewer.user ? await favoriteIds(viewer.user.id) : null;
 
   return (
     <main className="min-h-[70vh] bg-slate-950 text-slate-100">
       <div className="mx-auto max-w-5xl px-4 py-12">
         {!found ? (
-          // The same answer whether or not the swimmer exists.
+          // The same answer whether a swimmer is hidden or doesn't exist.
           <div className="rounded-3xl border border-slate-800 bg-slate-900/60 p-6">
-            <h1 className="text-2xl font-extrabold">Profiles are private to each family.</h1>
+            <h1 className="text-2xl font-extrabold">{viewer.user ? "This profile isn't available." : "Sign in to see this swimmer."}</h1>
             <p className="mt-1 text-slate-300">
-              {viewer.user ? "This swimmer isn't in your family yet." : "Sign in to see your own swimmers."}
+              {viewer.user ? "It may be hidden by the family, or no longer here." : "Times, progress graphs and meets are for people with a free account."}
             </p>
             <Link
               href={viewer.user ? "/account" : `/signin?next=${encodeURIComponent(`/swimmers/${Number.isInteger(id) ? id : ""}`)}`}
@@ -42,7 +45,10 @@ export default async function SwimmerProfile({ params }: { params: Promise<{ id:
         ) : (
           <>
             <Link href="/account" className="text-sm font-semibold text-emerald-300 hover:text-emerald-200">My swimmers</Link>
-            <h1 className="mt-2 text-4xl font-black tracking-tight sm:text-5xl">{found.displayName}</h1>
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
+              <h1 className="text-4xl font-black tracking-tight sm:text-5xl">{found.displayName}</h1>
+              {followed && <FavoriteButton swimmerId={found.swimmer.id} favorite={followed.includes(found.swimmer.id)} />}
+            </div>
             {found.meets.length === 0 ? (
               <p className="mt-4 text-slate-300">
                 No swims yet. <Link href="/upload" className="font-bold text-emerald-300 underline">Add a meet</Link> to start the graphs.

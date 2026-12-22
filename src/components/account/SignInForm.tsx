@@ -1,9 +1,14 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { oldEnough, UNDER_AGE_MESSAGE } from "@/lib/auth/age";
 
 const field = "mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-base text-white";
+
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+/** Set for this browser session once someone says they're under 13. */
+const UNDER_AGE_KEY = "lanereel-age";
 
 export default function SignInForm() {
   const router = useRouter();
@@ -13,8 +18,32 @@ export default function SignInForm() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [birth, setBirth] = useState({ month: "", year: "" });
+  /** New accounts give a birth month first, before we ask for an email. */
+  const [step, setStep] = useState<"age" | "details" | "blocked">("age");
+  useEffect(() => {
+    try {
+      if (sessionStorage.getItem(UNDER_AGE_KEY)) setStep("blocked");
+    } catch {
+      /* storage is off: the server still checks */
+    }
+  }, []);
   const raw = params.get("next") ?? "/account";
   const next = raw.startsWith("/") && !raw.startsWith("//") ? raw : "/account";
+
+  const checkAge = (e: React.FormEvent) => {
+    e.preventDefault();
+    const ok = oldEnough(birth.month, birth.year);
+    setError(ok == null ? "Enter the month and year you were born." : "");
+    if (ok == null) return;
+    setStep(ok ? "details" : "blocked");
+    if (ok) return;
+    try {
+      sessionStorage.setItem(UNDER_AGE_KEY, "1");
+    } catch {
+      /* fine */
+    }
+  };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -23,7 +52,9 @@ export default function SignInForm() {
     const res = await fetch(mode === "create" ? "/api/account" : "/api/account/session", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify(
+        mode === "create" ? { email, password, birthMonth: birth.month, birthYear: birth.year } : { email, password }
+      ),
     }).catch(() => null);
     const data = res ? await res.json().catch(() => ({})) : {};
     setBusy(false);
@@ -43,9 +74,40 @@ export default function SignInForm() {
       <h1 className="mt-2 text-4xl font-black tracking-tight">{mode === "create" ? "Join LaneReel" : "Sign in"}</h1>
       <p className="mt-2 text-slate-300">
         {mode === "create"
-          ? "One account per parent. Add your swimmers, then add their meets."
-          : "See your swimmers' recaps and add meets."}
+          ? "For swimmers, parents, grandparents and friends. Follow anyone; manage your own."
+          : "See the swimmers you follow, their progress and their meets."}
       </p>
+      {mode === "create" && step === "blocked" ? (
+        <p role="status" className="mt-6 rounded-3xl border border-slate-800 bg-slate-900/60 p-5 text-lg">{UNDER_AGE_MESSAGE}</p>
+      ) : mode === "create" && step === "age" ? (
+        <form onSubmit={checkAge} className="mt-6 space-y-4 rounded-3xl border border-slate-800 bg-slate-900/60 p-5">
+          <fieldset>
+            <legend className="text-sm font-semibold">When were you born?</legend>
+            <div className="grid grid-cols-2 gap-3">
+              <select aria-label="Birth month" required value={birth.month} onChange={(e) => setBirth({ ...birth, month: e.target.value })} className={field}>
+                <option value="">Month</option>
+                {MONTHS.map((name, i) => <option key={name} value={i + 1}>{name}</option>)}
+              </select>
+              <input
+                aria-label="Birth year"
+                placeholder="Year"
+                inputMode="numeric"
+                pattern="[0-9]{4}"
+                title="Four digits, like 1990"
+                required
+                value={birth.year}
+                onChange={(e) => setBirth({ ...birth, year: e.target.value })}
+                className={field}
+              />
+            </div>
+            <p className="mt-2 text-xs text-slate-400">Your own birthday, not your swimmer&apos;s. We check it and don&apos;t save it.</p>
+          </fieldset>
+          {error && <p role="alert" className="text-sm font-semibold text-rose-300">{error}</p>}
+          <button type="submit" className="w-full rounded-full bg-emerald-400 px-5 py-3 font-black text-emerald-950 hover:bg-emerald-300">
+            Continue
+          </button>
+        </form>
+      ) : (
       <form onSubmit={submit} className="mt-6 space-y-4 rounded-3xl border border-slate-800 bg-slate-900/60 p-5">
         <label className="block text-sm font-semibold">
           Email
@@ -73,6 +135,7 @@ export default function SignInForm() {
           {busy ? "One moment…" : mode === "create" ? "Create account" : "Sign in"}
         </button>
       </form>
+      )}
       {mode === "signin" && (
         <p className="mt-4 text-center text-sm text-slate-400">
           Forgot your password? Ask whoever runs LaneReel for your team to send you a reset link.

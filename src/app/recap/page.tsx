@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { cookies } from "next/headers";
-import { getViewer, swimmerScope } from "@/lib/auth/viewer";
+import { favoriteIds, hiddenSwimmers } from "@/lib/auth/profiles";
+import { getViewer, inScope, swimmerScope, type Viewer } from "@/lib/auth/viewer";
 import { loadAllSwimmerMeets } from "@/lib/recap/data";
 import { meetDates } from "@/lib/recap/recap";
 
@@ -13,10 +14,20 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
+/** Swimmers you manage first, then your favorites. */
+async function myRecaps(viewer: Viewer) {
+  const scope = await swimmerScope(viewer);
+  const managed = await loadAllSwimmerMeets(scope);
+  if (scope === "all" || !viewer.user) return managed;
+  const [followed, hidden] = await Promise.all([favoriteIds(viewer.user.id), hiddenSwimmers()]);
+  const others = (followed ?? []).filter((id) => !inScope(scope, id) && !hidden.has(id));
+  return [...managed, ...(await loadAllSwimmerMeets(others))];
+}
+
 export default async function RecapIndex() {
   const viewer = await getViewer(await cookies());
   const signedIn = viewer.user != null || viewer.legacyAll;
-  const swimmers = signedIn ? await loadAllSwimmerMeets(await swimmerScope(viewer)) : [];
+  const swimmers = signedIn ? await myRecaps(viewer) : [];
   return (
     <main className="min-h-screen bg-slate-950 text-slate-100">
       <section className="mx-auto max-w-5xl px-4 pb-6 pt-12">
@@ -30,9 +41,9 @@ export default async function RecapIndex() {
       {!signedIn ? (
         <div className="mx-auto max-w-5xl px-4 pb-16">
           <div className="rounded-3xl border border-slate-800 bg-slate-900/60 p-6">
-            <p className="text-lg font-bold">Recaps are private to each family.</p>
+            <p className="text-lg font-bold">Sign in to see recaps.</p>
             <p className="mt-1 text-slate-300">
-              Sign in to see your swimmers&apos; meets. A recap someone shared with you opens from its link.
+              See the meets of swimmers you follow or manage. A recap someone shared with you opens from its link.
             </p>
             <Link
               href="/signin?next=/recap"
@@ -44,7 +55,7 @@ export default async function RecapIndex() {
         </div>
       ) : swimmers.length === 0 ? (
         <p className="mx-auto max-w-5xl px-4 pb-16 text-slate-400">
-          No meets yet. <Link href="/account" className="font-bold text-emerald-300 underline">Add your swimmer</Link>, then add a meet.
+          No meets yet. <Link href="/account" className="font-bold text-emerald-300 underline">Find a swimmer</Link> to follow.
         </p>
       ) : (
         <div className="mx-auto max-w-5xl space-y-10 px-4 pb-16">
