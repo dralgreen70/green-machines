@@ -2,7 +2,7 @@ import type { SceneInput } from "../render/scene";
 import { roundRect } from "../render/shapes";
 import type { Rect } from "../render/view";
 import type { Shot } from "./cameras";
-import { defaultQuality, frameQuality, type Quality } from "./quality";
+import { defaultQuality, frameQuality, realReflections, type Quality } from "./quality";
 import type { HeadPoint, RaceStage } from "./stage";
 
 /**
@@ -42,6 +42,7 @@ export function status3D(): Status3D {
 export function release3D(): void {
   // Exporting makes live frames look slow, so start judging speed afresh.
   slowFrames = 0;
+  plainWater = false;
   step = 0;
   if (!stage || stage.lost) return;
   try {
@@ -69,6 +70,7 @@ export function setQuality3D(next: Quality): void {
   quality = next;
   picked = true;
   slowFrames = 0;
+  plainWater = false;
   step = 0;
   if (next === "standard") release3D();
 }
@@ -82,6 +84,8 @@ export function liveStep(): number {
 const STEPS = [1, 0.8, 0.62, 0.48];
 let step = 0;
 let slowFrames = 0;
+/** Real reflections were dropped to keep up. */
+let plainWater = false;
 let lastLive = 0;
 
 function liveScale(): number {
@@ -93,6 +97,11 @@ function liveScale(): number {
   if (slowFrames > 24 && !picked && quality3D() === "cinematic") {
     // The glow goes before any sharpness does.
     quality = "standard";
+    plainWater = true;
+    slowFrames = 0;
+  } else if (slowFrames > 24 && quality3D() === "standard" && !plainWater && !touchDevice()) {
+    // Then the real reflections.
+    plainWater = true;
     slowFrames = 0;
   } else if (slowFrames > 24 && step < STEPS.length - 1) {
     step += 1;
@@ -112,7 +121,8 @@ export function drawRace3D(
   const height = Math.max(2, Math.round(rect.height * Math.abs(t.d) * scale));
   let result: ReturnType<RaceStage["render"]>;
   try {
-    result = stage.render(input, shot, width, height, frameQuality(quality3D(), live, touchDevice()));
+    const drawn = frameQuality(quality3D(), live, touchDevice());
+    result = stage.render(input, shot, width, height, drawn, realReflections(drawn, touchDevice(), live && plainWater));
   } catch (error) {
     console.warn("3D drawing failed, using the flat pool instead", error);
     failed = true;

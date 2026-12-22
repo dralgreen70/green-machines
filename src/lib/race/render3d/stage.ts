@@ -107,7 +107,9 @@ void main(){
 }`;
 
 const WATER_FRAGMENT = /* glsl */ `
-uniform sampler2D uScene, uFoam, uWave;
+uniform sampler2D uScene, uFoam, uWave, uMirror;
+uniform mat4 uViewProjection;
+uniform float uMirrorOn;
 uniform vec2 uUvScale, uResolution;
 uniform vec4 uPool; // pad, length + 2 pad, width + 2 pad, texel
 uniform float uTime, uGlow;
@@ -148,6 +150,24 @@ vec3 hall(vec3 p, vec3 d, float dist){
   float along = tz < tx ? q.x : q.z;
   float pane = smoothstep(-0.3, 1.0, 3.0 - abs(mod(along, 7.0) - 3.5)) * smoothstep(5.0, 7.4, q.y) * smoothstep(12.2, 9.8, q.y);
   return base + light + vec3(0.34, 0.47, 0.60) * pane;
+}
+/**
+ * The hall as it really is, from the mirrored picture. Follows the reflected
+ * ray a few metres, finds where its mirror image falls on screen, and leaves
+ * anything off the edge or not drawn to the painted hall.
+ */
+vec3 seenAbove(vec3 p, vec3 d, float dist){
+  vec3 painted = hall(p, d, dist);
+  if (uMirrorOn < 0.5) return painted;
+  d.y = max(d.y, 0.015);
+  vec3 q = p + d * (3.0 + dist * 0.35);
+  vec4 clip = uViewProjection * vec4(q.x, -q.y, q.z, 1.0);
+  if (clip.w <= 0.05) return painted;
+  vec2 at = clip.xy / clip.w * 0.5 + 0.5;
+  vec2 edge = smoothstep(vec2(0.0), vec2(0.04), at) * smoothstep(vec2(1.0), vec2(0.96), at);
+  // The mirrored camera sees left and right swapped.
+  vec4 real = texture2D(uMirror, vec2(1.0 - clamp(at.x, 0.002, 0.998), clamp(at.y, 0.002, 0.998)) * uUvScale);
+  return mix(painted, real.rgb, edge.x * edge.y * real.a);
 }
 float waveAt(vec2 p){ return texture2D(uWave, (p + uPool.x) / uPool.yz).r; }
 vec2 hash2(vec2 p){ return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453); }
@@ -200,7 +220,7 @@ void main(){
     float crest = smoothstep(0.012, 0.075, waveAt(p) + 0.12 * length(swell) * step(0.0, waveAt(p)));
     col += vec3(0.015, 0.20, 0.19) * crest * (0.35 + 0.65 * pow(1.0 - c, 2.0)) * (1.0 - smoothstep(0.1, 0.5, f));
     vec3 bounce = reflect(-view, n);
-    col = mix(col, hall(vWorld, bounce, dist), clamp(fresnel * 1.15, 0.0, 0.92));
+    col = mix(col, seenAbove(vWorld, bounce, dist), clamp(fresnel * 1.15, 0.0, 0.92));
     float glint = pow(max(0.0, dot(bounce, ${SUN})), 700.0);
     col += vec3(2.6, 2.5, 2.3) * glint * (1.0 - smoothstep(0.05, 0.3, f)) * (0.25 + 0.75 * fresnel);
     // Aerated water glows pale green-blue under the foam.
@@ -243,6 +263,10 @@ export class RaceStage {
   private camera = new THREE.PerspectiveCamera(40, 1, 0.1, 160);
   private uniforms = { uTime: { value: 0 }, uPoolLength: { value: 25 } };
   private refraction: THREE.WebGLRenderTarget | null = null;
+  /** The hall seen from below the surface, at half size, for the water to reflect. */
+  private mirror: THREE.WebGLRenderTarget | null = null;
+  private mirrorCamera = new THREE.PerspectiveCamera();
+  private above = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.01);
   private foamTarget: THREE.WebGLRenderTarget | null = null;
   private foamScene = new THREE.Scene();
   private flat = new THREE.Camera();
@@ -348,7 +372,8 @@ export class RaceStage {
         fragmentShader: `varying vec2 vUv; varying float vAlpha; varying vec3 vAt;
           uniform float uClip;
           void main(){
-            if (uClip > 0.5 && vAt.y > 0.0) discard;
+            // 1 keeps what is under the surface, 2 what is above it.
+            if ((uClip == 1.0 && vAt.y > 0.0) || (uClip == 2.0 && vAt.y < 0.0)) discard;
             vec2 q = (vUv - 0.5) * 2.0;
             float d = length(q);
             if (d > 1.0) discard;
@@ -382,7 +407,7 @@ export class RaceStage {
           uniform float uClip;
           ${NOISE}
           void main(){
-            if (uClip > 0.5) discard;
+            if (uClip == 1.0) discard;
             vec2 q = (vUv - 0.5) * 2.0;
             float n = fbm(vUv * 5.5 + vSeed * 3.1);
             float a = smoothstep(1.0, 0.1, length(q)) * smoothstep(0.40, 0.80, n + 0.22 * (1.0 - length(q)));
@@ -422,6 +447,9 @@ export class RaceStage {
       uWave: { value: null },
       uTime: this.uniforms.uTime,
       uScene: { value: null },
+      uMirror: { value: null },
+      uMirrorOn: { value: 0 },
+      uViewProjection: { value: new THREE.Matrix4() },
       uFoam: { value: null },
       uUvScale: { value: new THREE.Vector2(1, 1) },
       uResolution: { value: new THREE.Vector2(1, 1) },
@@ -455,6 +483,9 @@ export class RaceStage {
   trim(): void {
     this.refraction?.dispose();
     this.refraction = null;
+    this.mirror?.dispose();
+    this.mirror = null;
+    this.waterUniforms.uMirror!.value = null;
     this.bloom.dispose();
     this.waterUniforms.uScene!.value = null;
     this.renderer.setSize(2, 2, false);
@@ -537,10 +568,55 @@ export class RaceStage {
   }
 
   /**
+   * Draw the hall from the camera's mirror image below the surface. Half size
+   * is plenty: ripples break it up. The water itself, the glowing pace lines
+   * and anything under the surface stay out of it.
+   */
+  private drawMirror(shot: Shot, fullW: number, fullH: number, width: number, height: number): void {
+    const r = this.renderer;
+    const w = Math.ceil(fullW / 2);
+    const h = Math.ceil(fullH / 2);
+    if (!this.mirror || this.mirror.width !== w || this.mirror.height !== h) {
+      this.mirror?.dispose();
+      this.mirror = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType });
+    }
+    this.mirror.viewport.set(0, 0, width / 2, height / 2);
+    this.mirror.scissor.set(0, 0, width / 2, height / 2);
+    this.mirror.scissorTest = true;
+    const cam = this.mirrorCamera;
+    const [ux, uy, uz] = shot.up ?? [0, 1, 0];
+    cam.position.set(shot.position[0], -shot.position[1], shot.position[2]);
+    cam.up.set(ux, -uy, uz);
+    cam.lookAt(shot.target[0], -shot.target[1], shot.target[2]);
+    cam.projectionMatrix.copy(this.camera.projectionMatrix);
+    cam.projectionMatrixInverse.copy(this.camera.projectionMatrixInverse);
+    cam.updateMatrixWorld(true);
+    (this.waterUniforms.uViewProjection!.value as THREE.Matrix4).multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
+
+    const cuts = this.cuts.map((c) => c.visible);
+    const background = this.scene.background;
+    this.water.visible = false;
+    this.cuts.forEach((c) => (c.visible = false));
+    this.scene.background = null;
+    this.dropUniforms.uClip.value = 2;
+    r.clippingPlanes = [this.above];
+    r.setClearColor(0x000000, 0);
+    r.setRenderTarget(this.mirror);
+    r.render(this.scene, cam);
+    r.setClearColor(0x000000, 1);
+    r.clippingPlanes = [];
+    this.dropUniforms.uClip.value = 0;
+    this.scene.background = background;
+    this.cuts.forEach((c, i) => (c.visible = cuts[i]!));
+    this.water.visible = true;
+    this.waterUniforms.uMirror!.value = this.mirror.texture;
+  }
+
+  /**
    * Draw one instant into the top-left `width`×`height` pixels of the canvas.
    * Returns where each swimmer's name tag belongs.
    */
-  render(input: SceneInput, shot: Shot, width: number, height: number, quality: Quality = "standard"): { tags: HeadPoint[]; cuts: HeadPoint[] } {
+  render(input: SceneInput, shot: Shot, width: number, height: number, quality: Quality = "standard", mirror = quality === "cinematic"): { tags: HeadPoint[]; cuts: HeadPoint[] } {
     const r = this.renderer;
     const L = input.poolLength;
     this.setPool(L, input.course);
@@ -635,6 +711,9 @@ export class RaceStage {
     (this.waveUniforms.uCount!.value as THREE.Vector2).set(movers, ringCount);
     this.setCuts(input.cuts, L);
 
+    // Before any pass draws spray, or that pass would use the last frame's camera.
+    this.dropUniforms.uPixel.value = (2 * Math.tan((cam.fov * Math.PI) / 360)) / height;
+
     /* ---- Foam map ---- */
     r.setRenderTarget(this.foamTarget);
     r.setClearColor(0x000000, 1);
@@ -669,9 +748,10 @@ export class RaceStage {
       this.waterUniforms.uScene!.value = this.refraction.texture;
       r.shadowMap.autoUpdate = false;
     }
+    this.waterUniforms.uMirrorOn!.value = !underwater && mirror ? 1 : 0;
+    if (this.waterUniforms.uMirrorOn!.value) this.drawMirror(shot, fullW, fullH, width, height);
     (this.waterUniforms.uUvScale!.value as THREE.Vector2).set(width / fullW, height / fullH);
     (this.waterUniforms.uResolution!.value as THREE.Vector2).set(width, height);
-    this.dropUniforms.uPixel.value = (2 * Math.tan((cam.fov * Math.PI) / 360)) / height;
 
     if (quality === "cinematic") {
       r.setRenderTarget(this.bloom.target(fullW, fullH, width, height));

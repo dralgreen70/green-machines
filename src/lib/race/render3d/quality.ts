@@ -16,6 +16,15 @@ export function defaultQuality({ touch, cores, memory }: DeviceHints): Quality {
 }
 
 /**
+ * Whether the water reflects the real hall. It means drawing the hall once
+ * more at half size (about 10 to 15% of a Standard frame), so phones keep the
+ * painted reflection, and a computer that falls behind goes back to it.
+ */
+export function realReflections(quality: Quality, touch: boolean, behind: boolean): boolean {
+  return quality === "cinematic" || (!touch && !behind);
+}
+
+/**
  * Quality for one frame. Exports on touch devices always use Standard: a
  * 1080×1920 Cinematic frame needs more graphics memory than phones can spare.
  */

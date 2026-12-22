@@ -4,7 +4,7 @@ import { createDemoHeat } from "./demo";
 import { projectRace } from "./project";
 import type { RaceModel } from "./types";
 import { raceCenter, studioShot } from "./render3d/cameras";
-import { defaultQuality, frameQuality } from "./render3d/quality";
+import { defaultQuality, frameQuality, realReflections } from "./render3d/quality";
 
 test("phones and small computers start on Standard", () => {
   assert.equal(defaultQuality({ touch: true, cores: 8, memory: 8 }), "standard");
@@ -42,4 +42,11 @@ test("the underwater camera doesn't jump at a turn", () => {
     if (last != null) assert.ok(Math.abs(shot.position[0] - last) < 0.25, `moved ${shot.position[0] - last} m at ${t}`);
     last = shot.position[0];
   }
+});
+
+test("phones and struggling computers keep the painted water reflection", () => {
+  assert.equal(realReflections("standard", true, false), false);
+  assert.equal(realReflections("standard", false, true), false);
+  assert.equal(realReflections("standard", false, false), true);
+  assert.equal(realReflections("cinematic", true, true), true);
 });
