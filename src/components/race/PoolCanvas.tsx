@@ -4,8 +4,9 @@ import { useEffect, useRef, useState } from "react";
 import { wideCamera } from "@/lib/race/render/camera";
 import { drawRaceScene, type SceneInput } from "@/lib/race/render/scene";
 import { View } from "@/lib/race/render/view";
-import { drawRace3D, load3D, status3D, type Status3D } from "@/lib/race/render3d";
+import { drawRace3D, liveStep, load3D, quality3D, setQuality3D, status3D, type Status3D } from "@/lib/race/render3d";
 import { NO_ORBIT, STUDIO_VIEWS, studioShot, type Orbit, type StudioView } from "@/lib/race/render3d/cameras";
+import type { Quality } from "@/lib/race/render3d/quality";
 import { poolLengthFor } from "@/lib/race/events";
 import { projectRace } from "@/lib/race/project";
 import type { RaceModel } from "@/lib/race/types";
@@ -52,6 +53,34 @@ export function PoolCanvas({
   statusRef.current = status;
   const modeRef = useRef(mode);
   modeRef.current = mode;
+  const [quality, setQuality] = useState<Quality>("standard");
+  const qualityRef = useRef(quality);
+  qualityRef.current = quality;
+  /** Frames per second and picture size, shown on /race?perf. */
+  const [speed, setSpeed] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("lanereel-quality");
+      if (saved === "standard" || saved === "cinematic") setQuality3D(saved);
+    } catch {
+      /* private browsing: use the device's default */
+    }
+    setQuality(quality3D());
+    if (new URLSearchParams(window.location.search).has("perf")) setSpeed("");
+  }, []);
+  const measuringRef = useRef(false);
+  measuringRef.current = speed != null;
+
+  const pickQuality = (next: Quality) => {
+    setQuality3D(next);
+    setQuality(next);
+    try {
+      localStorage.setItem("lanereel-quality", next);
+    } catch {
+      /* the choice still works for this visit */
+    }
+  };
   const in3D = mode === "3d" && status === "ready";
 
   // Choosing 2D also skips the 3D download.
@@ -106,6 +135,8 @@ export function PoolCanvas({
     let last = performance.now();
     let lastUi = 0;
     let onScreen = true;
+    let frames = 0;
+    let framesFrom = last;
     const observer = new IntersectionObserver(([entry]) => (onScreen = entry?.isIntersecting ?? true));
     observer.observe(canvas);
 
@@ -126,7 +157,10 @@ export function PoolCanvas({
             clock.playing = false;
           }
         }
-        const dpr = Math.min(2, window.devicePixelRatio || 1);
+        // As many pixels as the screen can show and no more: a phone needs
+        // about a third of what a large desktop window does.
+        const shown = (canvas.clientWidth || width) * (window.devicePixelRatio || 1);
+        const dpr = Math.max(0.6, Math.min(2, shown / width));
         const pixelW = Math.floor(width * dpr);
         const pixelH = Math.floor(height * dpr);
         if (canvas.width !== pixelW || canvas.height !== pixelH) {
@@ -161,12 +195,22 @@ export function PoolCanvas({
             }
           }
         }
+        frames += 1;
+        if (now - framesFrom > 1000) {
+          const fps = (frames * 1000) / (now - framesFrom);
+          const scale = modeRef.current === "3d" ? liveStep() : 1;
+          if (measuringRef.current) setSpeed(`${fps.toFixed(0)} fps · ${Math.round(canvas.width * scale)}×${Math.round(canvas.height * scale)} · ${quality3D()}`);
+          frames = 0;
+          framesFrom = now;
+        }
         if (now - lastUi > 70) {
           lastUi = now;
           // Notice if the browser takes 3D away (or gives it back) mid-race.
           if (modeRef.current === "3d" && statusRef.current !== "loading") {
             const current = status3D();
             if (current !== "loading" && current !== statusRef.current) setStatus(current);
+            // A slow device may have been moved to Standard.
+            if (quality3D() !== qualityRef.current) setQuality(quality3D());
           }
           onFrameRef.current(clock.elapsed, clock.playing);
         }
@@ -203,8 +247,12 @@ export function PoolCanvas({
           3D isn&apos;t available on this device right now, so you&apos;re seeing the 2D pool.
         </p>
       )}
-      <div className="absolute inset-x-3 bottom-3 flex flex-wrap items-center gap-2">
-        <div role="group" aria-label="Pool style" className="flex rounded-full bg-slate-950/75 p-1 backdrop-blur">
+      {speed && (
+        <p className="pointer-events-none absolute right-3 top-3 rounded-lg bg-slate-950/80 px-2 py-1 font-mono text-xs text-emerald-200">{speed}</p>
+      )}
+      {/* Below the picture on phones, over its corner on larger screens. */}
+      <div className="flex flex-wrap items-center gap-2 bg-slate-950 p-3 sm:absolute sm:inset-x-3 sm:bottom-3 sm:bg-transparent sm:p-0">
+        <div role="group" aria-label="Pool style" className="flex rounded-full bg-slate-800 sm:bg-slate-950/75 p-1 backdrop-blur">
           {(["3d", "2d"] as const).map((item) => (
             <button
               key={item}
@@ -220,7 +268,7 @@ export function PoolCanvas({
           ))}
         </div>
         {in3D && (
-          <div role="group" aria-label="Camera" className="flex rounded-full bg-slate-950/75 p-1 backdrop-blur">
+          <div role="group" aria-label="Camera" className="flex rounded-full bg-slate-800 max-sm:order-last sm:bg-slate-950/75 p-1 backdrop-blur">
             {STUDIO_VIEWS.map((item) => (
               <button
                 key={item.id}
@@ -235,6 +283,19 @@ export function PoolCanvas({
               </button>
             ))}
           </div>
+        )}
+        {in3D && (
+          <button
+            type="button"
+            aria-pressed={quality === "cinematic"}
+            title="Glowing lights and smoother edges. Uses more battery."
+            onClick={() => pickQuality(quality === "cinematic" ? "standard" : "cinematic")}
+            className={`rounded-full px-3 py-2.5 text-xs font-bold backdrop-blur ${
+              quality === "cinematic" ? "bg-white text-slate-950" : "bg-slate-800 text-slate-200 hover:bg-slate-900 sm:bg-slate-950/75"
+            }`}
+          >
+            Cinematic
+          </button>
         )}
         {in3D && turned && (
           <button

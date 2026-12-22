@@ -60,12 +60,27 @@ export function usedLanes(model: RaceModel, swimmers: ProjectedSwimmer[]): { lo:
   return { lo: clamp(Math.min(...lanes), 0, LANES - 1), hi: clamp(Math.max(...lanes), 0, LANES - 1) };
 }
 
-/** Center of the race along the pool, eased over the last second of swimming. */
+/**
+ * How much each past instant counts toward where the camera is now. This is
+ * the response of a critically damped spring, so the camera has the weight of
+ * a real one on a rail, yet depends only on the race clock: scrubbing back or
+ * exporting again gives exactly the same picture.
+ */
+const LOOK_BACK = 0.14;
+const DAMPING = 0.3;
+const WEIGHTS = (() => {
+  const raw = Array.from({ length: 13 }, (_, i) => (i + 0.5) * Math.exp(-((i + 0.5) * LOOK_BACK) / DAMPING));
+  const sum = raw.reduce((a, b) => a + b, 0);
+  return raw.map((w) => w / sum);
+})();
+
+function damped(model: RaceModel, raceTime: number, at: (p: ReturnType<typeof projectRace>) => number): number {
+  return WEIGHTS.reduce((sum, w, i) => sum + w * at(projectRace(model, Math.max(0, raceTime - i * LOOK_BACK))), 0);
+}
+
+/** Center of the race along the pool, followed with a little weight. */
 export function raceCenter(model: RaceModel, raceTime: number, L: number): number {
-  const N = 8;
-  let sum = 0;
-  for (let i = 0; i < N; i += 1) {
-    const p = projectRace(model, Math.max(0, raceTime - i * 0.17));
+  return damped(model, raceTime, (p) => {
     const live = p.swimmers.filter((s) => !s.ghost);
     const pool = live.length ? live : p.swimmers;
     if (!pool.length) return L / 2;
@@ -74,9 +89,8 @@ export function raceCenter(model: RaceModel, raceTime: number, L: number): numbe
     const lead = leader ? poseFor(leader.progress, L).worldX : xs[0]!;
     const middle = (Math.min(...xs) + Math.max(...xs)) / 2;
     // A spread-out field: stay closer to the leader.
-    sum += mix(middle, lead, clamp((Math.max(...xs) - Math.min(...xs) - 5) / 8));
-  }
-  return sum / N;
+    return mix(middle, lead, clamp((Math.max(...xs) - Math.min(...xs) - 5) / 8));
+  });
 }
 
 export function studioShot(
@@ -107,7 +121,13 @@ export function studioShot(
     case "underwater": {
       const focus = swimmers.find((s) => s.laneIndex === focusLane) ?? swimmers[0];
       const x = focus ? poseFor(focus.progress, L).worldX : L / 2;
-      const heading = focus && focus.progress.direction === "left" ? -1 : 1;
+      // Swings round gently after a turn instead of jumping to the other side.
+      const heading = focus
+        ? damped(model, raceTime, (p) => {
+            const then = p.swimmers.find((s) => s.laneIndex === focus.laneIndex && s.ghost === focus.ghost);
+            return then?.progress.direction === "left" ? -1 : 1;
+          })
+        : 1;
       const lane = focus ? focus.laneIndex : 4;
       const z = laneCenter(lane);
       const side = lane >= LANES - 2 ? -1 : 1;

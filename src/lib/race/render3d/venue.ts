@@ -43,7 +43,7 @@ export function buildVenue(L: number, course: Course, uniforms: PoolUniforms): T
   const wide = L > 30;
 
   /* ---- Basin ---- */
-  const floor = poolMaterial(new THREE.MeshStandardMaterial({ color: "#5fb0cd", roughness: 0.7 }), uniforms, {
+  const floor = poolMaterial(new THREE.MeshStandardMaterial({ color: "#4fa6cc", roughness: 0.7 }), uniforms, {
     key: `floor-${L}`,
     header: TILES,
     color: /* glsl */ `
@@ -254,7 +254,7 @@ export function buildVenue(L: number, course: Course, uniforms: PoolUniforms): T
     }
     const mesh = new THREE.Mesh(
       new THREE.PlaneGeometry(width, TOP),
-      new THREE.MeshStandardMaterial({ map, roughness: 0.85, emissiveMap: glow, emissive: "#ffffff", emissiveIntensity: 1.5 })
+      new THREE.MeshStandardMaterial({ map, roughness: 0.85, emissiveMap: glow, emissive: "#ffffff", emissiveIntensity: 1.05 })
     );
     mesh.position.set(x, TOP / 2 + DECK, z);
     mesh.rotation.y = turn;
@@ -264,11 +264,11 @@ export function buildVenue(L: number, course: Course, uniforms: PoolUniforms): T
   hallWall(L + 30, L / 2, POOL_W + 15, Math.PI);
   hallWall(POOL_W + 30, -7.5, POOL_W / 2, Math.PI / 2);
   hallWall(POOL_W + 30, L + 15, POOL_W / 2, -Math.PI / 2);
-  const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(L + 30, POOL_W + 30), new THREE.MeshStandardMaterial({ color: "#4b5661", roughness: 1 }));
+  const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(L + 30, POOL_W + 30), new THREE.MeshStandardMaterial({ color: "#2b333c", roughness: 1 }));
   ceiling.rotation.x = Math.PI / 2;
   ceiling.position.set(L / 2, TOP + DECK, POOL_W / 2);
   venue.add(ceiling);
-  const strip = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 2.7, 3.0) });
+  const strip = new THREE.MeshBasicMaterial({ color: new THREE.Color(4.6, 4.9, 5.2) });
   for (let x = -6; x < L + 10; x += 5) {
     const beam = new THREE.Mesh(new THREE.PlaneGeometry(0.35, POOL_W + 30), metal);
     beam.rotation.x = Math.PI / 2;

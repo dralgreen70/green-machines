@@ -102,6 +102,13 @@ const BODY_ROUGH = /* glsl */ `
   roughnessFactor = mix(roughnessFactor, 0.45, gGasket);
 `;
 
+/** A thin film of water over skin, suit and cap: sharp highlights above a softer surface. */
+const BODY_COAT = /* glsl */ `
+  float sheet = 0.55 + 0.45 * smoothstep(0.35, 0.65, fbm(vRest.xz * 9.0 + vRest.y * 12.0));
+  material.clearcoat = clamp(uWet * sheet * (gSkin * 0.75 + gSuit * 0.22) + gCap * mix(0.35, 0.9, uWet) + gLens, 0.0, 1.0);
+  material.clearcoatRoughness = mix(mix(0.24, 0.12, sheet), 0.05, max(gLens, gCap * 0.6));
+`;
+
 const BODY_NORMAL = /* glsl */ `
   {
     // Pores, water beads, cap wrinkles and knit, as a fine height map.
@@ -157,7 +164,9 @@ export class SwimmerRig {
       const parent = PARENT[name];
       if (parent) this.by[parent].add(this.by[name]);
     }
-    const material = new THREE.MeshStandardMaterial({ roughness: 0.42, metalness: 0 });
+    const material = ghost
+      ? new THREE.MeshStandardMaterial({ roughness: 0.42, metalness: 0 })
+      : new THREE.MeshPhysicalMaterial({ roughness: 0.42, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.15 });
     const own = { uSkin: this.skin, uAccent: this.accent, uWet: this.wet };
     const region = { vertexHeader: "attribute float aRegion; varying float vRegion;", vertex: "vRegion = aRegion;" };
     if (ghost) {
@@ -179,6 +188,7 @@ export class SwimmerRig {
         color: BODY_COLOR,
         rough: BODY_ROUGH,
         normal: BODY_NORMAL,
+        coat: BODY_COAT,
         finish: BODY_FINISH,
         ...region,
       });

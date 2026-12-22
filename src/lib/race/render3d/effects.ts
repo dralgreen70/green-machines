@@ -90,6 +90,11 @@ export function swimmerEffects(s: ProjectedSwimmer, L: number, laneZ: number, bo
     const jitter = (hash01(g, lane, 31) - 0.5) * 0.46;
     const fresh = Math.exp(-age * 1.9);
     sink.foam(at.x, laneZ + jitter * (0.5 + k), 0.62 + 0.95 * k, strength * (0.62 + 0.38 * hash01(g, lane, 33)) * (0.8 * fresh + 0.34 * (1 - k)), 1.5);
+    // Smaller clumps torn loose from the trail, so its edges are ragged.
+    if (k < 0.7) {
+      const h = hash01(g, lane, 35);
+      sink.foam(at.x + (h - 0.5) * 0.3, laneZ + (hash01(g, lane, 36) - 0.5) * (0.7 + age * 0.35), 0.2 + 0.24 * h, strength * (0.85 * fresh + 0.3 * (1 - k)) * (0.5 + 0.5 * h), 1.2);
+    }
     // Two thin arms of wake opening outward.
     if (g % 2 === 0) {
       const w = 0.26 + age * 0.36;
@@ -135,6 +140,11 @@ export function swimmerEffects(s: ProjectedSwimmer, L: number, laneZ: number, bo
         const z = laneZ + side * (single ? 0.19 : 0.24);
         burst(e * 7 + side, age, hx, z, single ? 26 : 40, single ? 1.6 : 2.2, 0.8, at.dir * 0.8, 0.05);
         sink.foam(hx, z, 0.4 + age * 0.6, 0.95 * Math.exp(-age * 1.9));
+        // Froth the hand drags back from the entry.
+        for (let j = 0; j < 3; j += 1) {
+          const h = hash01(e, j, lane + 61);
+          sink.foam(hx - at.dir * (0.12 + j * 0.16) * smooth(age / 0.35), z + (h - 0.5) * 0.3, 0.22 + 0.2 * h + age * 0.3, 0.8 * Math.exp(-age * 2.4));
+        }
       }
     }
     // Water piling up in front of the head and shoulders.
@@ -176,9 +186,10 @@ export function swimmerEffects(s: ProjectedSwimmer, L: number, laneZ: number, bo
     if (age < 0) continue;
     sink.ring(wall + back * 0.6, laneZ, age, 0.8);
     burst(700 + i, age, wall + back * 0.7, laneZ, 90, 2.9, 1.0, back * 0.6, 0.072);
-    for (let j = 0; j < 7; j += 1) {
+    for (let j = 0; j < 14; j += 1) {
       const h = hash01(j, lane, 700 + i);
-      sink.foam(wall + back * (0.25 + h * 0.9), laneZ + (hash01(j, lane, 71) - 0.5) * 0.9, 0.6 + age * 0.25, 0.95 * Math.exp(-age * 0.9));
+      const reach = 0.25 + h * (0.9 + 0.5 * smooth(age / 1.2));
+      sink.foam(wall + back * reach, laneZ + (hash01(j, lane, 71) - 0.5) * (0.9 + age * 0.3), (j % 2 ? 0.34 : 0.62) + age * 0.25, 0.95 * Math.exp(-age * (0.7 + 0.5 * h)));
     }
   }
 
@@ -193,7 +204,7 @@ export function swimmerEffects(s: ProjectedSwimmer, L: number, laneZ: number, bo
 
   /* Bubbles: from the dive, the push-off, the kicks, and the hands. */
   const under = !progress.finished && here.a < uwHere;
-  const born = under ? 0.9 : 0.35;
+  const born = under ? 0.95 : 0.7;
   const spacing = 0.05;
   const g0 = Math.floor((under ? bodyX * here.dir + (here.dir === 1 ? 0 : L) : here.a - 0.3) / spacing);
   for (let g = g0; g > g0 - 46; g -= 1) {
@@ -202,11 +213,21 @@ export function swimmerEffects(s: ProjectedSwimmer, L: number, laneZ: number, bo
     if (!inPool(x) || (progress.lengthIndex === 0 && a < entry)) continue;
     const age = ((g0 - g) * spacing) / pace + rest;
     if (progress.finished || age > 1.5) break;
-    for (let i = 0; i < 2; i += 1) {
+    // Bubbles come off in gusts, and the big ones rise fastest and wobble.
+    const gust = 0.35 + 0.65 * hash01(Math.floor(g / 5), lane, 17);
+    for (let i = 0; i < Math.round((under ? 22 : 16) * gust); i += 1) {
       const h = hash01(g, i, lane + 11);
-      const y = (under ? -0.62 : -0.38) + (hash01(g, i, lane + 12) - 0.5) * 0.3 + age * 0.34;
+      const big = h ** 9;
+      const y = (under ? -0.62 : -0.34) + (hash01(g, i, lane + 12) - 0.5) * 0.34 + age * (0.2 + 0.5 * big);
       if (y > -0.03) continue;
-      sink.drop(x, y, laneZ + (hash01(g, i, lane + 13) - 0.5) * (0.22 + age * 0.3), 0.014 + 0.034 * h * h, born * (1 - clamp(age / 1.5)));
+      const wobble = Math.sin(age * 9 + h * 40) * 0.025 * age;
+      sink.drop(
+        x + (hash01(g, i, lane + 14) - 0.5) * 0.12 + wobble,
+        y,
+        laneZ + (hash01(g, i, lane + 13) - 0.5) * (0.24 + age * 0.34) + wobble,
+        0.005 + 0.026 * big + 0.007 * h,
+        born * (1 - clamp(age / 1.5)) * (0.55 + 0.45 * h)
+      );
     }
   }
 }

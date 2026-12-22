@@ -2,6 +2,7 @@ import type { SceneInput } from "../render/scene";
 import { roundRect } from "../render/shapes";
 import type { Rect } from "../render/view";
 import type { Shot } from "./cameras";
+import { defaultQuality, frameQuality, type Quality } from "./quality";
 import type { HeadPoint, RaceStage } from "./stage";
 
 /**
@@ -50,6 +51,33 @@ export function release3D(): void {
   }
 }
 
+/* ---- Standard or Cinematic ---- */
+const touchDevice = () => typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches === true;
+let quality: Quality | null = null;
+/** The viewer picked it, so slow frames don't switch it off. */
+let picked = false;
+
+export function quality3D(): Quality {
+  if (!quality) {
+    const nav = typeof navigator === "undefined" ? undefined : (navigator as Navigator & { deviceMemory?: number });
+    quality = defaultQuality({ touch: touchDevice(), cores: nav?.hardwareConcurrency, memory: nav?.deviceMemory });
+  }
+  return quality;
+}
+
+export function setQuality3D(next: Quality): void {
+  quality = next;
+  picked = true;
+  slowFrames = 0;
+  step = 0;
+  if (next === "standard") release3D();
+}
+
+/** For the on-screen speed readout. */
+export function liveStep(): number {
+  return STEPS[step]!;
+}
+
 /* Live views drop their internal resolution when a device can't keep up. */
 const STEPS = [1, 0.8, 0.62, 0.48];
 let step = 0;
@@ -62,7 +90,11 @@ function liveScale(): number {
   lastLive = now;
   if (gap > 30 && gap < 400) slowFrames += 1;
   else slowFrames = Math.max(0, slowFrames - 0.5);
-  if (slowFrames > 24 && step < STEPS.length - 1) {
+  if (slowFrames > 24 && !picked && quality3D() === "cinematic") {
+    // The glow goes before any sharpness does.
+    quality = "standard";
+    slowFrames = 0;
+  } else if (slowFrames > 24 && step < STEPS.length - 1) {
     step += 1;
     slowFrames = 0;
   }
@@ -80,7 +112,7 @@ export function drawRace3D(
   const height = Math.max(2, Math.round(rect.height * Math.abs(t.d) * scale));
   let result: ReturnType<RaceStage["render"]>;
   try {
-    result = stage.render(input, shot, width, height);
+    result = stage.render(input, shot, width, height, frameQuality(quality3D(), live, touchDevice()));
   } catch (error) {
     console.warn("3D drawing failed, using the flat pool instead", error);
     failed = true;

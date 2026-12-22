@@ -1,13 +1,15 @@
 import * as THREE from "three";
-import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import type { CutLine } from "../project";
 import type { SceneInput } from "../render/scene";
 import type { Course } from "../types";
+import { Bloom } from "./bloom";
 import type { Shot } from "./cameras";
 import { swimmerEffects, type EffectSink } from "./effects";
+import { hallEnvironment } from "./environment";
 import { EDGE, POOL_W, laneCenter } from "./layout";
 import { bodyPose, HEAD_X } from "./motion";
-import { NOISE } from "./shaders";
+import type { Quality } from "./quality";
+import { NOISE, SUN } from "./shaders";
 import { SwimmerRig } from "./swimmerRig";
 import { buildVenue } from "./venue";
 
@@ -111,7 +113,7 @@ uniform vec4 uPool; // pad, length + 2 pad, width + 2 pad, texel
 uniform float uTime, uGlow;
 varying vec3 vWorld;
 ${NOISE}
-vec2 slope(vec2 p){
+vec2 slope(vec2 p, float dist){
   vec2 s = vec2(0.0);
   float t = uTime;
   s += vec2(0.8, 0.6) * cos(dot(p, vec2(0.8, 0.6)) * 2.1 + t * 1.5) * 0.030;
@@ -120,17 +122,23 @@ vec2 slope(vec2 p){
   s += vec2(0.97, -0.24) * cos(dot(p, vec2(0.97, -0.24)) * 9.3 + t * 3.3) * 0.018;
   vec2 q = p * 3.1 + vec2(t * 0.35, -t * 0.28);
   float n = fbm(q);
-  s += vec2(fbm(q + vec2(0.12, 0.0)) - n, fbm(q + vec2(0.0, 0.12)) - n) * 0.30;
+  // The finest ripples are smaller than a pixel far away, where they only add speckle.
+  s += vec2(fbm(q + vec2(0.12, 0.0)) - n, fbm(q + vec2(0.0, 0.12)) - n) * 0.34 * exp(-dist * 0.075);
   return s;
 }
-vec3 hall(vec3 p, vec3 d){
-  vec3 base = mix(vec3(0.03, 0.085, 0.115), vec3(0.08, 0.13, 0.17), smoothstep(0.0, 0.9, d.y));
+vec3 hall(vec3 p, vec3 d, float dist){
+  float detail = exp(-dist * 0.09);
+  vec3 base = mix(vec3(0.018, 0.07, 0.12), vec3(0.045, 0.085, 0.125), smoothstep(0.0, 0.9, d.y));
   if (d.y < 0.02) return base;
   vec2 c = (p + d * ((13.4 - p.y) / d.y)).xz;
   float fx = abs(mod(c.x + 6.0 + 2.5, 5.0) - 2.5);
   float fz = abs(mod(c.y + 4.0 + 3.5, 7.0) - 3.5);
   float on = smoothstep(0.9, 0.05, fx) * smoothstep(3.0, 1.7, fz) * step(-8.5, c.x) * step(c.x, uPool.y + 9.0) * step(-7.0, c.y) * step(c.y, 36.0);
-  vec3 light = vec3(1.35, 1.5, 1.65) * on * smoothstep(0.02, 0.15, d.y);
+  // Each bank is a row of LED panels, much brighter than anything else in the hall.
+  on *= 1.0 - 0.45 * detail * (1.0 - smoothstep(0.08, 0.2, abs(fract(c.y * 0.9) - 0.5)));
+  vec3 light = vec3(3.6, 3.9, 4.2) * on * on * smoothstep(0.02, 0.15, d.y);
+  // Trusses cross the ceiling between them.
+  base *= 1.0 - 0.55 * smoothstep(0.55, 0.25, abs(mod(c.x, 6.0) - 3.0));
   // Daylight from the tall windows on the long and end walls.
   vec3 inv = 1.0 / max(abs(d), vec3(1e-4));
   float tz = (d.z < 0.0 ? p.z + 15.0 : 41.0 - p.z) * inv.z;
@@ -139,7 +147,7 @@ vec3 hall(vec3 p, vec3 d){
   vec3 q = p + d * hit;
   float along = tz < tx ? q.x : q.z;
   float pane = smoothstep(-0.3, 1.0, 3.0 - abs(mod(along, 7.0) - 3.5)) * smoothstep(5.0, 7.4, q.y) * smoothstep(12.2, 9.8, q.y);
-  return base + light + vec3(0.46, 0.60, 0.72) * pane;
+  return base + light + vec3(0.34, 0.47, 0.60) * pane;
 }
 float waveAt(vec2 p){ return texture2D(uWave, (p + uPool.x) / uPool.yz).r; }
 vec2 hash2(vec2 p){ return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453); }
@@ -166,7 +174,7 @@ void main(){
   vec2 churn = vec2(foamAt(p + vec2(e, 0.0)) - foamAt(p - vec2(e, 0.0)), foamAt(p + vec2(0.0, e)) - foamAt(p - vec2(0.0, e)));
   float w = 0.05;
   vec2 swell = vec2(waveAt(p + vec2(w, 0.0)) - waveAt(p - vec2(w, 0.0)), waveAt(p + vec2(0.0, w)) - waveAt(p - vec2(0.0, w))) / (2.0 * w);
-  vec2 s = slope(p) * (0.8 + 1.8 * f) + swell * 1.15 + churn * 0.22;
+  vec2 s = slope(p, dist) * (0.8 + 1.8 * f) + swell * 1.15 + churn * 0.22;
   s *= 1.0 / (1.0 + dist * 0.012);
   vec3 n = normalize(vec3(-s.x, 1.0, -s.y));
   vec3 col;
@@ -177,7 +185,7 @@ void main(){
     // Straight up is a bright window to the hall; shallower angles mirror the pool.
     float window = smoothstep(0.60, 0.74, c);
     vec3 mirror = vec3(0.0, 0.15, 0.32) + vec3(0.05, 0.24, 0.30) * smoothstep(-0.08, 0.22, s.x + s.y);
-    col = mix(mirror, vec3(0.45, 0.85, 1.0) + 0.5 * hall(vWorld, refract(-view, dn, 1.33)), window);
+    col = mix(mirror, vec3(0.45, 0.85, 1.0) + 0.5 * hall(vWorld, refract(-view, dn, 1.33), dist), window);
     float body = smoothstep(0.12, 0.7, f * (0.65 + 0.7 * fbm(p * 7.0)));
     col = mix(col, vec3(0.80, 0.95, 1.0), body * 0.85);
     col = mix(vec3(0.0, 0.13, 0.30), col, exp(-dist * 0.12));
@@ -188,19 +196,28 @@ void main(){
     col = texture2D(uScene, at).rgb;
     float c = max(0.0, dot(view, n));
     float fresnel = 0.02 + 0.98 * pow(1.0 - c, 5.0);
-    col = mix(col, hall(vWorld, reflect(-view, n)), clamp(fresnel * 1.15, 0.0, 0.9));
+    // Light passing through the thin top of a wave comes out bright teal.
+    float crest = smoothstep(0.012, 0.075, waveAt(p) + 0.12 * length(swell) * step(0.0, waveAt(p)));
+    col += vec3(0.015, 0.20, 0.19) * crest * (0.35 + 0.65 * pow(1.0 - c, 2.0)) * (1.0 - smoothstep(0.1, 0.5, f));
+    vec3 bounce = reflect(-view, n);
+    col = mix(col, hall(vWorld, bounce, dist), clamp(fresnel * 1.15, 0.0, 0.92));
+    float glint = pow(max(0.0, dot(bounce, ${SUN})), 700.0);
+    col += vec3(2.6, 2.5, 2.3) * glint * (1.0 - smoothstep(0.05, 0.3, f)) * (0.25 + 0.75 * fresnel);
     // Aerated water glows pale green-blue under the foam.
     col = mix(col, vec3(0.24, 0.58, 0.66), smoothstep(0.0, 0.6, f) * 0.5);
     if (f > 0.012) {
       // Fresh foam is a solid mass; as it thins it opens into lace.
       vec2 warp = p + 0.11 * vec2(fbm(p * 5.0), fbm(p * 5.0 + 7.0));
-      float web = 1.0 - smoothstep(0.02, 0.26, lace(warp * 8.0));
-      float fine = 1.0 - smoothstep(0.02, 0.34, lace(warp * 21.0 + 4.0));
+      float web = 1.0 - smoothstep(0.0, 0.34, lace(warp * 6.5));
+      float fine = 1.0 - smoothstep(0.02, 0.40, lace(warp * 19.0 + 4.0));
       float grain = fbm(p * 16.0);
-      float solid = smoothstep(0.34, 0.80, f + (grain - 0.5) * 0.75);
-      float veil = clamp(web * 0.85 + fine * 0.5 * smoothstep(0.1, 0.4, f), 0.0, 1.0) * smoothstep(0.07, 0.42, f + (grain - 0.5) * 0.3);
-      float body = clamp(max(solid, veil * 0.8), 0.0, 1.0);
-      float lit = 0.74 + 0.42 * clamp(0.5 + (churn.x * 0.4 + churn.y) * 1.3, 0.0, 1.0);
+      float clump = fbm(p * 5.5 + 3.0);
+      float froth = fbm(p * 46.0 + uTime * 0.4);
+      float solid = smoothstep(0.30, 0.72, f + (grain - 0.5) * 0.7 + (clump - 0.5) * 0.35);
+      float veil = clamp(web * 0.45 + fine * 0.65, 0.0, 1.0) * smoothstep(0.06, 0.45, f + (clump - 0.5) * 0.45);
+      float body = clamp(max(solid, veil * 0.7), 0.0, 1.0);
+      // Heaped froth: lit on the side facing the lamps, grey in its own hollows.
+      float lit = 0.66 + 0.42 * clamp(0.5 + (churn.x * 0.4 + churn.y) * 1.3, 0.0, 1.0) + 0.26 * (froth - 0.4);
       vec3 white = mix(vec3(0.56, 0.74, 0.81), vec3(0.93, 0.97, 0.99), smoothstep(0.2, 0.75, grain * 0.6 + f * 0.6)) * lit;
       col = mix(col, white, body * 0.95);
     }
@@ -244,6 +261,7 @@ export class RaceStage {
   private light: THREE.DirectionalLight;
   private clip = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0.06);
   private poolKey = "";
+  private bloom = new Bloom();
 
   constructor() {
     this.canvas = document.createElement("canvas");
@@ -259,15 +277,13 @@ export class RaceStage {
     const r = this.renderer;
     r.setPixelRatio(1);
     r.toneMapping = THREE.ACESFilmicToneMapping;
-    r.toneMappingExposure = 1.02;
+    r.toneMappingExposure = 1.0;
     r.shadowMap.enabled = true;
     r.shadowMap.type = THREE.PCFSoftShadowMap;
     r.autoClear = true;
 
-    const pmrem = new THREE.PMREMGenerator(r);
-    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    this.scene.environmentIntensity = 0.3;
-    pmrem.dispose();
+    this.scene.environment = hallEnvironment(r);
+    this.scene.environmentIntensity = 0.55;
     this.scene.background = new THREE.Color("#050b18");
     this.scene.add(new THREE.HemisphereLight("#d8f1ff", "#3a7f9c", 0.7));
     this.light = new THREE.DirectionalLight("#fff6e8", 2.1);
@@ -439,6 +455,7 @@ export class RaceStage {
   trim(): void {
     this.refraction?.dispose();
     this.refraction = null;
+    this.bloom.dispose();
     this.waterUniforms.uScene!.value = null;
     this.renderer.setSize(2, 2, false);
   }
@@ -523,7 +540,7 @@ export class RaceStage {
    * Draw one instant into the top-left `width`×`height` pixels of the canvas.
    * Returns where each swimmer's name tag belongs.
    */
-  render(input: SceneInput, shot: Shot, width: number, height: number): { tags: HeadPoint[]; cuts: HeadPoint[] } {
+  render(input: SceneInput, shot: Shot, width: number, height: number, quality: Quality = "standard"): { tags: HeadPoint[]; cuts: HeadPoint[] } {
     const r = this.renderer;
     const L = input.poolLength;
     this.setPool(L, input.course);
@@ -656,12 +673,18 @@ export class RaceStage {
     (this.waterUniforms.uResolution!.value as THREE.Vector2).set(width, height);
     this.dropUniforms.uPixel.value = (2 * Math.tan((cam.fov * Math.PI) / 360)) / height;
 
-    r.setRenderTarget(null);
-    r.setViewport(0, 0, width, height);
-    r.setScissor(0, 0, width, height);
-    r.setScissorTest(true);
-    r.render(this.scene, cam);
-    r.setScissorTest(false);
+    if (quality === "cinematic") {
+      r.setRenderTarget(this.bloom.target(fullW, fullH, width, height));
+      r.render(this.scene, cam);
+      this.bloom.present(r, width, height);
+    } else {
+      r.setRenderTarget(null);
+      r.setViewport(0, 0, width, height);
+      r.setScissor(0, 0, width, height);
+      r.setScissorTest(true);
+      r.render(this.scene, cam);
+      r.setScissorTest(false);
+    }
     r.shadowMap.autoUpdate = true;
     // Label the pace line beside the swimmers, not on top of one.
     const zs = input.swimmers.map((s) => laneCenter(s.laneIndex));

@@ -39,12 +39,12 @@ vec3 throughWater(vec3 col, vec3 wp, vec3 n){
   if (wp.y > 0.015 || wp.x < -0.02 || wp.x > uPoolLength + 0.02) return col;
   float depth = max(0.0, -wp.y);
   float sun = caustic(wp.xz + wp.y * 0.25) * smoothstep(0.02, 0.5, depth) * (0.35 + 0.65 * max(n.y, 0.0));
-  col *= 0.86 + sun * 0.95;
+  col *= 0.80 + sun * 1.05;
   vec3 toCam = cameraPosition - wp;
   float path = cameraPosition.y > 0.0 ? depth * length(toCam) / max(0.2, toCam.y + depth) : length(toCam);
   path = min(path, 24.0);
-  col *= exp(-path * vec3(0.31, 0.072, 0.045));
-  vec3 glow = cameraPosition.y > 0.0 ? vec3(0.004, 0.135, 0.225) : vec3(0.0, 0.13, 0.26);
+  col *= exp(-path * vec3(0.46, 0.098, 0.040));
+  vec3 glow = cameraPosition.y > 0.0 ? vec3(0.0, 0.125, 0.26) : vec3(0.0, 0.13, 0.26);
   return col + glow * (1.0 - exp(-path * 0.15));
 }
 `;
@@ -56,7 +56,7 @@ vec3 throughWater(vec3 col, vec3 wp, vec3 n){
 export function poolMaterial(
   material: THREE.MeshStandardMaterial,
   uniforms: PoolUniforms,
-  extra: { key: string; header?: string; color?: string; finish?: string; uniforms?: Record<string, { value: unknown }>; vertex?: string; vertexHeader?: string; rough?: string; normal?: string } = { key: "plain" }
+  extra: { key: string; header?: string; color?: string; finish?: string; uniforms?: Record<string, { value: unknown }>; vertex?: string; vertexHeader?: string; rough?: string; normal?: string; coat?: string } = { key: "plain" }
 ): THREE.MeshStandardMaterial {
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms, extra.uniforms);
@@ -76,6 +76,7 @@ export function poolMaterial(
       .replace("#include <common>", `#include <common>\nvarying vec3 vWorld; varying vec3 vRest;\n${NOISE}\n${UNDERWATER}\n${extra.header ?? ""}`)
       .replace("#include <color_fragment>", `#include <color_fragment>\n${extra.color ?? ""}`)
       .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>\n${extra.rough ?? ""}`)
+      .replace("#include <lights_physical_fragment>", `#include <lights_physical_fragment>\n${extra.coat ?? ""}`)
       .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>\n${extra.normal ?? ""}`)
       .replace(
         "#include <opaque_fragment>",
