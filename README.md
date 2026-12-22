@@ -53,6 +53,14 @@ After a release that adds tables, run **Actions > Apply database updates** on
 GitHub. It applies every file in `prisma/migrations/`, which are all safe to run
 again. Until then the site says the feature isn't switched on yet.
 
+## Email
+
+Password resets, requests to manage a swimmer, and approvals are emailed through
+[Resend](https://resend.com). Set `RESEND_API_KEY` and `EMAIL_FROM` in Vercel and
+apply the database updates; `/admin` shows the status and sends a test. Each account
+gets at most 4 emails of a kind per day. Without the settings nothing is sent, and
+the admin can still make reset links by hand.
+
 ## Weekly results sync
 
 `npm run sync` reads public 2026+ meet results for roster swimmers: Hy-Tek

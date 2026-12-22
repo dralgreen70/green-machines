@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
@@ -40,7 +41,7 @@ export default function ResetForm() {
     <div>
       <h1 className="text-4xl font-black tracking-tight">Choose a new password</h1>
       {token === "" ? (
-        <p className="mt-3 text-slate-300">This link is incomplete. Open the full link you were sent, or ask for a new one.</p>
+        <p className="mt-3 text-slate-300">This link is incomplete. Open the full link you were sent, or <Link href="/forgot" className="font-bold text-emerald-300 underline">get a new one</Link>.</p>
       ) : (
         <form onSubmit={submit} className="mt-6 space-y-4 rounded-3xl border border-slate-800 bg-slate-900/60 p-5">
           <label className="block text-sm font-semibold">
@@ -56,7 +57,11 @@ export default function ResetForm() {
             />
             <span className="mt-1 block text-xs font-normal text-slate-400">At least 10 characters.</span>
           </label>
-          {error && <p role="alert" className="text-sm font-semibold text-rose-300">{error}</p>}
+          {error && (
+            <p role="alert" className="text-sm font-semibold text-rose-300">
+              {error} <Link href="/forgot" className="underline">Get a new link</Link>
+            </p>
+          )}
           <button
             type="submit"
             disabled={busy || !token}

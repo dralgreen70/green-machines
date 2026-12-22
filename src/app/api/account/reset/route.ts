@@ -5,7 +5,7 @@ import { hashPassword } from "@/lib/auth/password";
 import { resetTokenUser, verifyResetToken } from "@/lib/auth/reset";
 import { accountRoute, fail, slow, withUserSession } from "@/lib/auth/respond";
 
-const BAD_LINK = "This reset link has been used or has expired. Ask for a new one.";
+const BAD_LINK = "This reset link has been used or has expired.";
 
 /** Choose a new password with a reset link: { token, password }. Signs the parent in. */
 export async function POST(request: NextRequest) {

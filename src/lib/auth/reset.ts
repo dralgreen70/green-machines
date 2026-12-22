@@ -1,20 +1,26 @@
 import { sessionSignature, safeEqual } from "./session";
 
 /**
- * One-time password reset links, made by the site admin.
+ * One-time password reset links: emailed to the account, or made by the site admin.
  *
  * The link is "userId.expiry.signature". The signature covers the account's
  * current password hash, so the link stops working the moment the password
  * changes. Nothing is stored, so no database change is needed.
  */
 export const RESET_HOURS = 24;
+/** Links people ask for themselves are used right away, so they last less. */
+export const EMAIL_RESET_MINUTES = 60;
 
 function payload(userId: number, expiry: number, passwordHash: string): string {
   return `reset:${userId}:${expiry}:${passwordHash}`;
 }
 
-export function createResetToken(user: { id: number; passwordHash: string }, now = Date.now()): string | null {
-  const expiry = Math.floor(now / 1000) + RESET_HOURS * 3600;
+export function createResetToken(
+  user: { id: number; passwordHash: string },
+  now = Date.now(),
+  minutes = RESET_HOURS * 60
+): string | null {
+  const expiry = Math.floor(now / 1000) + minutes * 60;
   const signature = sessionSignature(payload(user.id, expiry, user.passwordHash));
   return signature ? `${user.id}.${expiry}.${signature}` : null;
 }

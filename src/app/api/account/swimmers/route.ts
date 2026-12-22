@@ -1,9 +1,13 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { cleanName } from "@/lib/auth/account";
 import { CLAIM_PREFIX, claimStatus, matchTypedName, MAX_CLAIMS, MAX_FAMILY } from "@/lib/auth/claims";
 import { HIDDEN, hiddenSwimmers, swimmerCards } from "@/lib/auth/profiles";
 import { accountRoute, fail, slow } from "@/lib/auth/respond";
+import { requestMessage } from "@/lib/email/messages";
+import { emailUser } from "@/lib/email/send";
+import { safeDisplayName } from "@/lib/race/privacy";
+import { emailOrigin } from "@/lib/site";
 import { getViewer } from "@/lib/auth/viewer";
 
 /**
@@ -70,6 +74,16 @@ export async function POST(request: NextRequest) {
       if (!open.some((r) => r.status === status)) {
         if (open.length >= MAX_CLAIMS) return fail(429, "You have several requests waiting. Those need an answer first.");
         await prisma.swimmerRequest.create({ data: { firstName, lastName, status } });
+        const requester = viewer.user.email;
+        const link = `${emailOrigin(request.nextUrl.origin)}/account`;
+        after(async () => {
+          const managers = await prisma.user.findMany({
+            where: { id: { in: pick.guardians.map((g) => g.userId) } },
+            select: { id: true, email: true },
+          });
+          const message = requestMessage(safeDisplayName(pick.firstName, pick.lastName), requester, link);
+          await Promise.all(managers.map((m) => emailUser(m, `request:${userId}`, message)));
+        });
       }
       return NextResponse.json({ ok: true, pending: true });
     }

@@ -4,6 +4,11 @@ export const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || "https://www.lanere
 /** Older addresses that serve the same live site and database. */
 const LIVE_ALIASES = ["https://green-machines.vercel.app", "https://lanereel.com"];
 
+/** Address for links in emails: always the real site in production, whatever host was asked for. */
+export function emailOrigin(origin: string): string {
+  return process.env.VERCEL_ENV === "production" ? SITE_URL : shareOrigin(origin);
+}
+
 /**
  * Address to put in a shared link. Live aliases become the real domain;
  * preview and local builds keep their own, since their data can differ.

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import EmailCheck from "@/components/admin/EmailCheck";
 import ResetLink from "@/components/admin/ResetLink";
 
 interface Swimmer {
@@ -368,6 +369,8 @@ function Dashboard() {
             </p>
           </div>
         </div>
+
+        <EmailCheck />
 
         <ResetLink />
 

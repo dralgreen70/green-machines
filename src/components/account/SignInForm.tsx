@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { oldEnough, UNDER_AGE_MESSAGE } from "@/lib/auth/age";
@@ -138,7 +139,7 @@ export default function SignInForm() {
       )}
       {mode === "signin" && (
         <p className="mt-4 text-center text-sm text-slate-400">
-          Forgot your password? Ask whoever runs LaneReel for your team to send you a reset link.
+          <Link href="/forgot" className="font-bold text-emerald-300 underline">Forgot your password?</Link>
         </p>
       )}
       <p className="mt-4 text-center text-sm text-slate-400">

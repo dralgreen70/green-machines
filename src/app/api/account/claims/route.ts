@@ -1,8 +1,12 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { parseClaim } from "@/lib/auth/claims";
 import { accountRoute, fail } from "@/lib/auth/respond";
 import { getViewer } from "@/lib/auth/viewer";
+import { approvedMessage } from "@/lib/email/messages";
+import { emailUser } from "@/lib/email/send";
+import { safeDisplayName } from "@/lib/race/privacy";
+import { emailOrigin } from "@/lib/site";
 
 /**
  * Answer a parent's request to join a swimmer: { requestId, approve }. The
@@ -32,8 +36,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ ok: true });
     }
     const [user, swimmer] = await Promise.all([
-      prisma.user.findUnique({ where: { id: claim.userId }, select: { id: true } }),
-      prisma.swimmer.findUnique({ where: { id: claim.swimmerId }, select: { id: true } }),
+      prisma.user.findUnique({ where: { id: claim.userId }, select: { id: true, email: true } }),
+      prisma.swimmer.findUnique({ where: { id: claim.swimmerId }, select: { id: true, firstName: true, lastName: true } }),
     ]);
     if (!user || !swimmer) {
       await remove;
@@ -49,6 +53,8 @@ export async function POST(request: NextRequest) {
       prisma.guardian.upsert({ where: { userId_swimmerId: claim }, create: claim, update: {} }),
       remove,
     ]);
+    const link = `${emailOrigin(request.nextUrl.origin)}/account`;
+    after(() => emailUser(user, "approved", approvedMessage(safeDisplayName(swimmer.firstName, swimmer.lastName), link)));
     return NextResponse.json({ ok: true });
   });
 }

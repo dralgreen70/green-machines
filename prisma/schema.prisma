@@ -79,6 +79,7 @@ model User {
   createdAt    DateTime   @default(now())
   guardians    Guardian[]
   favorites    Favorite[]
+  emails       EmailLog[]
   invites      Invite[]
 }
 
@@ -119,4 +120,15 @@ model Invite {
   createdBy   User      @relation(fields: [createdById], references: [id], onDelete: Cascade)
 
   @@index([swimmerId])
+}
+
+/// When we emailed an account and why, so nobody can be flooded. No addresses or text.
+model EmailLog {
+  id     Int      @id @default(autoincrement())
+  userId Int
+  kind   String
+  sentAt DateTime @default(now())
+  user   User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, kind, sentAt])
 }
