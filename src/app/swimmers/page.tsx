@@ -11,6 +11,7 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: "The Green Machines | LaneReel",
   description: "Where LaneReel started: three swimmers, their times, and their progress.",
+  robots: { index: false, follow: false },
 };
 
 export default async function GreenMachines() {

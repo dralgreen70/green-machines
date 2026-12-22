@@ -10,6 +10,7 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: "Meet Recaps | LaneReel",
   description: "Every meet, swim by swim: new best times, seconds dropped, and a highlight reel to share.",
+  robots: { index: false, follow: false },
 };
 
 export default async function RecapIndex() {

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { PoolCanvas, type LiveRace } from "@/components/race/PoolCanvas";
+import { PoolCanvas, type LiveRace, type RenderMode } from "@/components/race/PoolCanvas";
 import { SAMPLE_CSV, SAMPLE_MEET, createDemoHeat } from "@/lib/race/demo";
 import { drawBroadcastFrame, prepareBroadcast } from "@/lib/race/render/broadcast";
 import { load3D } from "@/lib/race/render3d";
@@ -19,7 +19,8 @@ import { exportVerticalRace } from "@/lib/race/exportVideo";
 import { parseHyTek } from "@/lib/race/hytek";
 import { LANE_COLORS, NUM_LANES, emptyLane, laneIsActive } from "@/lib/race/lanes";
 import { parseCsv } from "@/lib/race/csv";
-import { raceLabel, safeDisplayName, shareLabel } from "@/lib/race/privacy";
+import { raceLabel, safeDisplayName, shareLabel, studioName } from "@/lib/race/privacy";
+import { shareOrigin } from "@/lib/site";
 import { projectRace } from "@/lib/race/project";
 import {
   applyShareToLane,
@@ -45,8 +46,9 @@ import { formatTime } from "@/lib/utils";
 
 interface RosterSwimmer {
   id: number;
-  firstName: string;
-  lastName: string;
+  /** Spelled out only for your own family's swimmers. */
+  firstName?: string;
+  lastName?: string;
   displayName?: string;
   isMinor?: boolean;
   visibility?: Visibility;
@@ -87,17 +89,18 @@ function downloadBlob(blob: Blob, filename: string) {
   URL.revokeObjectURL(url);
 }
 
-function VerticalPreview({ model, elapsed }: { model: RaceModel; elapsed: number }) {
+function VerticalPreview({ model, elapsed, flat }: { model: RaceModel; elapsed: number; flat: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const broadcast = useMemo(() => prepareBroadcast(model, 1), [model]);
   const [stageReady, setStageReady] = useState(false);
   useEffect(() => {
+    if (flat) return;
     let gone = false;
     void load3D().then(() => {
       if (!gone) setStageReady(true);
     });
     return () => void (gone = true);
-  }, []);
+  }, [flat]);
   useEffect(() => {
     const canvas = ref.current;
     const ctx = canvas?.getContext("2d");
@@ -110,8 +113,8 @@ function VerticalPreview({ model, elapsed }: { model: RaceModel; elapsed: number
         : elapsed >= duration
           ? timeline.raceEndsAt + 2.4
           : timeline.videoTimeAt(elapsed);
-    drawBroadcastFrame(ctx, broadcast, { width: canvas.width, height: canvas.height, videoTime, live: true });
-  }, [broadcast, elapsed, stageReady]);
+    drawBroadcastFrame(ctx, broadcast, { width: canvas.width, height: canvas.height, videoTime, live: true, flat });
+  }, [broadcast, elapsed, stageReady, flat]);
   return (
     <canvas
       ref={ref}
@@ -147,6 +150,8 @@ export default function RaceStudio() {
   const [exporting, setExporting] = useState(false);
   const [exportProgress, setExportProgress] = useState(0);
   const [exportMessage, setExportMessage] = useState("");
+  const [exportNotice, setExportNotice] = useState("");
+  const [mode, setMode] = useState<RenderMode>("3d");
   const [shareMessage, setShareMessage] = useState("");
   const [ghostMode, setGhostMode] = useState<GhostMode>("past-self");
   const [ghostLane, setGhostLane] = useState(3);
@@ -215,6 +220,23 @@ export default function RaceStudio() {
     return () => {
       cancelled = true;
     };
+  }, []);
+
+  // Remember the 3D or 2D choice on this device.
+  useEffect(() => {
+    try {
+      if (localStorage.getItem("lanereel-pool") === "2d") setMode("2d");
+    } catch {
+      /* private browsing: just use 3D */
+    }
+  }, []);
+  const chooseMode = useCallback((next: RenderMode) => {
+    setMode(next);
+    try {
+      localStorage.setItem("lanereel-pool", next);
+    } catch {
+      /* the choice still works for this visit */
+    }
   }, []);
 
   const loadTimes = useCallback(
@@ -329,11 +351,10 @@ export default function RaceStudio() {
     const visibility = swimmer.visibility ?? "private";
     updateLane(selected, {
       swimmerId: swimmer.id,
-      firstName: swimmer.firstName,
-      lastName: swimmer.lastName,
+      ...studioName(swimmer),
       isMinor,
       visibility,
-      query: raceLabel(swimmer.firstName, swimmer.lastName, { revealFullName: reveal }),
+      query: raceLabel(studioName(swimmer).firstName, studioName(swimmer).lastName, { revealFullName: reveal }),
     });
     await loadTimes(swimmer.id);
   }
@@ -567,7 +588,8 @@ export default function RaceStudio() {
   async function shareRace() {
     const setup = shareFromModel(liveRef.current.model);
     const encoded = encodeShare(setup);
-    let url = `${window.location.origin}/race?r=${encoded}`;
+    const origin = shareOrigin(window.location.origin);
+    let url = `${origin}/race?r=${encoded}`;
     let message = "Copied a link with this heat built in. Minor names stay as first name and last initial.";
     try {
       const response = await fetch("/api/races/share", {
@@ -578,7 +600,7 @@ export default function RaceStudio() {
       if (response.ok) {
         const data = (await response.json()) as { id?: string };
         if (data.id) {
-          url = `${window.location.origin}/race?share=${data.id}`;
+          url = `${origin}/race?share=${data.id}`;
           message = "Copied a short link. Anyone with it can replay this heat, with minor names kept private.";
         }
       }
@@ -596,11 +618,15 @@ export default function RaceStudio() {
   async function exportVideo() {
     setExporting(true);
     setExportProgress(0);
+    setExportNotice("");
     setExportMessage("Rendering the broadcast: lineup, race, slow-motion finish, and results…");
     try {
-      const result = await exportVerticalRace(liveRef.current.model, liveRef.current.clock.speed || 1, setExportProgress);
+      const result = await exportVerticalRace(liveRef.current.model, liveRef.current.clock.speed || 1, setExportProgress, {
+        flat: mode === "2d",
+      });
       downloadBlob(result.blob, result.filename);
       setExportMessage(result.message);
+      setExportNotice(result.notice ?? "");
     } catch (error) {
       setExportMessage(error instanceof Error ? error.message : "Export failed.");
     } finally {
@@ -619,7 +645,7 @@ export default function RaceStudio() {
   const rosterMatches = roster.filter((swimmer) => {
     const query = lane.query.toLowerCase().trim();
     if (!query) return true;
-    const haystack = `${swimmer.firstName} ${swimmer.lastName} ${swimmer.displayName ?? ""}`.toLowerCase();
+    const haystack = `${swimmer.firstName ?? ""} ${swimmer.lastName ?? ""} ${swimmer.displayName ?? ""}`.toLowerCase();
     return haystack.includes(query);
   });
 
@@ -676,7 +702,7 @@ export default function RaceStudio() {
               <div className="font-mono text-3xl tabular-nums">{formatTime(elapsed)}</div>
             </div>
           </div>
-          <PoolCanvas liveRef={liveRef} onFrame={onFrame} focusLane={selected} />
+          <PoolCanvas liveRef={liveRef} onFrame={onFrame} focusLane={selected} mode={mode} onMode={chooseMode} />
           <div className={`grid gap-px bg-slate-800 sm:grid-cols-2 ${projection.standings.length > 3 ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}>
             {projection.standings.length === 0 ? (
               <div className="bg-slate-900 px-4 py-3 text-sm text-slate-400 sm:col-span-2 lg:col-span-4">
@@ -896,7 +922,7 @@ export default function RaceStudio() {
                     <option value="">Select swimmer</option>
                     {roster.map((swimmer) => (
                       <option key={swimmer.id} value={swimmer.id}>
-                        {swimmer.displayName || safeDisplayName(swimmer.firstName, swimmer.lastName)}
+                        {swimmer.displayName}
                       </option>
                     ))}
                   </select>
@@ -911,8 +937,7 @@ export default function RaceStudio() {
                       const swimmer = roster.find((item) => item.id === id);
                       if (!time || !swimmer) return;
                       addOtherSwimmer({
-                        firstName: swimmer.firstName,
-                        lastName: swimmer.lastName,
+                        ...studioName(swimmer),
                         time: time.timeInSeconds,
                         meetName: time.meetName,
                         date: time.date.slice(0, 10),
@@ -955,7 +980,7 @@ export default function RaceStudio() {
               A broadcast-style 1080×1920 video with a lineup intro, a camera that follows the race, split call-outs, a slow-motion finish, results, and sound. It is made right in your browser. The watermark is on by default and can be renamed or turned off.
             </p>
             <div className="mt-3 flex gap-4">
-              <VerticalPreview model={model} elapsed={elapsed} />
+              <VerticalPreview model={model} elapsed={elapsed} flat={mode === "2d"} />
               <div className="min-w-0 flex-1 space-y-3">
                 <label className="flex items-center gap-2 text-sm font-semibold">
                   <input type="checkbox" checked={watermarkOn} onChange={(event) => setWatermarkOn(event.target.checked)} />
@@ -985,6 +1010,11 @@ export default function RaceStudio() {
                   <div className="h-2 overflow-hidden rounded-full bg-slate-100">
                     <div className="h-full bg-green-600" style={{ width: `${Math.round(exportProgress * 100)}%` }} />
                   </div>
+                )}
+                {exportNotice && (
+                  <p role="status" className="rounded-lg bg-amber-100 px-3 py-2 text-sm font-semibold text-amber-950">
+                    {exportNotice}
+                  </p>
                 )}
                 {exportMessage && <p className="text-xs text-slate-600">{exportMessage}</p>}
                 {shareMessage && <p className="break-all text-xs text-slate-600">{shareMessage}</p>}
@@ -1040,7 +1070,7 @@ export default function RaceStudio() {
                     onClick={() => chooseRosterSwimmer(swimmer)}
                     className="block w-full px-3 py-2 text-left text-sm hover:bg-green-50"
                   >
-                    {swimmer.displayName || safeDisplayName(swimmer.firstName, swimmer.lastName)}
+                    {swimmer.displayName}
                     <span className="ml-2 text-xs text-slate-400">{swimmer._count?.times ?? 0} times</span>
                   </button>
                 ))}

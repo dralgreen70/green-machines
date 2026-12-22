@@ -21,7 +21,13 @@ function sign(payload: string, key: string): string {
   return createHmac("sha256", key).update(payload).digest("base64url");
 }
 
-function safeEqual(a: string, b: string): boolean {
+/** Sign text with the site's session key, or null when no key is configured. */
+export function sessionSignature(text: string): string | null {
+  const key = secret();
+  return key ? sign(text, key) : null;
+}
+
+export function safeEqual(a: string, b: string): boolean {
   const x = createHash("sha256").update(a).digest();
   const y = createHash("sha256").update(b).digest();
   return timingSafeEqual(x, y);

@@ -51,7 +51,7 @@ export function createDemoHeat(): {
   const lanes = Array.from({ length: NUM_LANES }, (_, index) => emptyLane(index));
   lanes[2] = lane(2, {
     firstName: "Sydney",
-    lastName: "Green",
+    lastName: "Gale",
     time: 57.9,
     splits: pair(27.8, 30.1),
     meetName: "New Year Meet",
@@ -59,7 +59,7 @@ export function createDemoHeat(): {
   });
   lanes[3] = lane(3, {
     firstName: "Mady",
-    lastName: "Green",
+    lastName: "Gale",
     time: 58.42,
     splits: pair(28.1, 30.32),
     meetName: "New Year Meet",
@@ -79,7 +79,7 @@ export function createDemoHeat(): {
   });
   lanes[4] = lane(4, {
     firstName: "Lilly",
-    lastName: "Green",
+    lastName: "Gale",
     time: 62.15,
     splits: pair(29.8, 32.35),
     meetName: "New Year Meet",
@@ -136,9 +136,9 @@ export function createDemoHeat(): {
 }
 
 export const SAMPLE_CSV = `lane,name,event,course,stroke,time,splits,meet,date
-3,Sydney Green,100 Free,SCY,freestyle,57.90,27.80;30.10,New Year Meet,2026-01-18
-4,Mady Green,100 Free,SCY,freestyle,58.42,28.10;30.32,New Year Meet,2026-01-18
-5,Lilly Green,100 Free,SCY,freestyle,1:02.15,29.80;32.35,New Year Meet,2026-01-18
+3,Sydney Gale,100 Free,SCY,freestyle,57.90,27.80;30.10,New Year Meet,2026-01-18
+4,Mady Gale,100 Free,SCY,freestyle,58.42,28.10;30.32,New Year Meet,2026-01-18
+5,Lilly Gale,100 Free,SCY,freestyle,1:02.15,29.80;32.35,New Year Meet,2026-01-18
 `;
 
 export const SAMPLE_MEET = `Winter Invite
@@ -146,11 +146,11 @@ Event 5  Girls 100 Yard Freestyle
 ================================================================
     Name                    Age Team                 Finals Time
 ================================================================
-  1 Green, Sydney             14 RACE                   57.90
+  1 Gale, Sydney              14 RACE                   57.90
       27.80    30.10
-  2 Green, Mady               13 RACE                   58.42
+  2 Gale, Mady                13 RACE                   58.42
       28.10    30.32
-  3 Green, Lilly              11 RACE                 1:02.15
+  3 Gale, Lilly               11 RACE                 1:02.15
       29.80    32.35
- -- Green, Ava                 12 RACE                    NS
+ -- Gale, Ava                  12 RACE                    NS
 `;

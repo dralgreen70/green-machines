@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import ResetLink from "@/components/admin/ResetLink";
 
 interface Swimmer {
   id: number;
@@ -367,6 +368,8 @@ function Dashboard() {
             </p>
           </div>
         </div>
+
+        <ResetLink />
 
         {/* Swimmer Requests by Status */}
         <div className="mb-8">

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { safeDisplayName } from "@/lib/race/privacy";
 
 export async function GET(
   request: NextRequest,
@@ -33,7 +34,12 @@ export async function GET(
       },
     });
 
-    return NextResponse.json(times);
+    return NextResponse.json(
+      times.map(({ swimmer, ...time }) => ({
+        ...time,
+        swimmer: { displayName: safeDisplayName(swimmer.firstName, swimmer.lastName) },
+      }))
+    );
   } catch (error) {
     console.error("Error fetching times:", error);
     return NextResponse.json(

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { ADMIN_COOKIE, verifySession } from "@/lib/auth/session";
 
 export async function POST(request: NextRequest) {
   try {
@@ -13,7 +14,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const swimmerRequest = await prisma.swimmerRequest.create({
+    await prisma.swimmerRequest.create({
       data: {
         firstName: firstName.trim(),
         lastName: lastName.trim(),
@@ -22,7 +23,7 @@ export async function POST(request: NextRequest) {
       },
     });
 
-    return NextResponse.json(swimmerRequest, { status: 201 });
+    return NextResponse.json({ ok: true }, { status: 201 });
   } catch (error) {
     console.error("Error creating swimmer request:", error);
     return NextResponse.json(
@@ -32,7 +33,11 @@ export async function POST(request: NextRequest) {
   }
 }
 
-export async function GET() {
+/** Requests carry children's full names, so only the site admin can list them. */
+export async function GET(request: NextRequest) {
+  if (!verifySession(request.cookies.get(ADMIN_COOKIE)?.value, "admin")) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
   try {
     const requests = await prisma.swimmerRequest.findMany({
       orderBy: { requestedAt: "desc" },

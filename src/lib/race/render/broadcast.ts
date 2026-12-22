@@ -140,6 +140,8 @@ export interface FrameOptions {
   videoTime: number;
   /** On-screen playback, which may trade resolution for smoothness. */
   live?: boolean;
+  /** Draw the original 2D pool, by choice or because 3D can't run. */
+  flat?: boolean;
 }
 
 function soloWin(b: Broadcast): boolean {
@@ -172,7 +174,7 @@ export function drawBroadcastFrame(ctx: CanvasRenderingContext2D, b: Broadcast, 
   };
   const shot = broadcastShot(b, raceTime, v);
   const marks = clamp01((v - (timeline.intro - 1.15)) / 0.7);
-  const drawn = drawRace3D(
+  const drawn = !opts.flat && drawRace3D(
     ctx,
     rect,
     {
@@ -188,7 +190,7 @@ export function drawBroadcastFrame(ctx: CanvasRenderingContext2D, b: Broadcast, 
     opts.live
   );
   // While 3D loads, hold on dark water; only draw flat if 3D can't run here.
-  if (!drawn && status3D() !== "loading") {
+  if (!drawn && (opts.flat || status3D() !== "loading")) {
     const view = new View(rect, cameraFor(b, raceTime, v, rect), "vertical");
     drawRaceScene(ctx, view, { ...scene, swimmers: inIntro ? [] : scene.swimmers });
   }

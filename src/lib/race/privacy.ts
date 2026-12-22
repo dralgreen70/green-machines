@@ -100,3 +100,49 @@ export function shareLabel(
   if (!minor && visibility === "public") return fullName(firstName, lastName);
   return safeDisplayName(firstName, lastName);
 }
+
+/**
+ * A swimmer as anyone on the internet may see them: "Madyson G.". Spelled-out
+ * names go only to the swimmer's own family (`family`), or for adults who
+ * made their profile public.
+ */
+export function publicSwimmer(
+  swimmer: {
+    id: number;
+    firstName: string;
+    lastName: string;
+    isMinor?: boolean | null;
+    visibility?: string | null;
+    dateOfBirth?: Date | string | null;
+  },
+  opts: { family?: boolean } = {}
+): {
+  id: number;
+  displayName: string;
+  isMinor: boolean;
+  visibility: Visibility;
+  firstName?: string;
+  lastName?: string;
+} {
+  const isMinor = profileIsMinor(swimmer);
+  const visibility = normalizeVisibility(swimmer.visibility);
+  const open = opts.family === true || (!isMinor && visibility === "public");
+  return {
+    id: swimmer.id,
+    displayName: safeDisplayName(swimmer.firstName, swimmer.lastName),
+    isMinor,
+    visibility,
+    ...(open ? { firstName: swimmer.firstName, lastName: swimmer.lastName } : {}),
+  };
+}
+
+/** First and last name to work with in the studio; the last may be only an initial. */
+export function studioName(swimmer: { displayName?: string; firstName?: string; lastName?: string }): {
+  firstName: string;
+  lastName: string;
+} {
+  if (swimmer.firstName || swimmer.lastName) {
+    return { firstName: swimmer.firstName ?? "", lastName: swimmer.lastName ?? "" };
+  }
+  return splitPersonName(swimmer.displayName ?? "");
+}

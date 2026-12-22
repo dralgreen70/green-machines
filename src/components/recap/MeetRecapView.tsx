@@ -6,6 +6,7 @@ import { formatTime } from "@/lib/utils";
 import { renderSoundtrack } from "@/lib/race/render/audio";
 import { drawBroadcastFrame, prepareBroadcast } from "@/lib/race/render/broadcast";
 import { load3D } from "@/lib/race/render3d";
+import { shareOrigin } from "@/lib/site";
 import { drawReelFrame, prepareReel, renderReelSoundtrack, swimBadge } from "@/lib/race/render/reel";
 import { exportHighlightReel, exportRecapSwim } from "@/lib/race/exportVideo";
 import {
@@ -276,20 +277,23 @@ export default function MeetRecapView({
   const [busy, setBusy] = useState<string | null>(null);
   const [progress, setProgress] = useState(0);
   const [message, setMessage] = useState("");
+  const [notice, setNotice] = useState("");
   const [copied, setCopied] = useState(false);
   const playerRef = useRef<HTMLDivElement>(null);
 
   const base = `${slugify(swimmer.firstName)}-${meet.slug}`;
 
-  const runExport = async (key: string, job: (onProgress: (r: number) => void) => Promise<{ blob: Blob; filename: string; message: string }>) => {
+  const runExport = async (key: string, job: (onProgress: (r: number) => void) => Promise<{ blob: Blob; filename: string; message: string; notice?: string }>) => {
     if (busy) return;
     setBusy(key);
     setProgress(0);
     setMessage("");
+    setNotice("");
     try {
       const result = await job(setProgress);
       downloadBlob(result.blob, result.filename);
       setMessage(result.message);
+      setNotice(result.notice ?? "");
     } catch (error) {
       console.error(error);
       setMessage("That video didn't finish. Try again, or use Chrome, Edge, or Safari.");
@@ -312,7 +316,7 @@ export default function MeetRecapView({
   };
 
   const share = async () => {
-    const url = window.location.href;
+    const url = `${shareOrigin(window.location.origin)}${window.location.pathname}`;
     const title = `${displayName} at ${meet.meetName}`;
     try {
       if (navigator.share) {
@@ -397,6 +401,11 @@ export default function MeetRecapView({
               >
                 {busy === "reel" ? `Making the reel… ${Math.round(progress * 100)}%` : "Download the highlight reel"}
               </button>
+              {notice && (
+                <p role="status" className="w-[300px] rounded-xl bg-amber-300 px-3 py-2 text-center text-sm font-semibold text-amber-950 sm:w-[340px]">
+                  {notice}
+                </p>
+              )}
               <p className="w-[300px] text-center text-xs text-slate-400 sm:w-[340px]">
                 {message ||
                   `A 9:16 video with sound, made right in your browser. ${reelPicks.length} ${reelPicks.length === 1 ? "swim" : "swims"}, each racing the old best.`}

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { wideCamera } from "@/lib/race/render/camera";
 import { drawRaceScene, type SceneInput } from "@/lib/race/render/scene";
 import { View } from "@/lib/race/render/view";
-import { drawRace3D, load3D, type Status3D } from "@/lib/race/render3d";
+import { drawRace3D, load3D, status3D, type Status3D } from "@/lib/race/render3d";
 import { NO_ORBIT, STUDIO_VIEWS, studioShot, type Orbit, type StudioView } from "@/lib/race/render3d/cameras";
 import { poolLengthFor } from "@/lib/race/events";
 import { projectRace } from "@/lib/race/project";
@@ -16,6 +16,8 @@ export interface RaceClock {
   speed: number;
 }
 
+export type RenderMode = "3d" | "2d";
+
 export interface LiveRace {
   model: RaceModel;
   clock: RaceClock;
@@ -25,11 +27,15 @@ export function PoolCanvas({
   liveRef,
   onFrame,
   focusLane = 3,
+  mode,
+  onMode,
 }: {
   liveRef: React.RefObject<LiveRace>;
   onFrame: (elapsed: number, playing: boolean) => void;
   /** Lane the underwater camera swims beside. */
   focusLane?: number;
+  mode: RenderMode;
+  onMode: (mode: RenderMode) => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const onFrameRef = useRef(onFrame);
@@ -44,14 +50,19 @@ export function PoolCanvas({
   const [status, setStatus] = useState<Status3D>("loading");
   const statusRef = useRef(status);
   statusRef.current = status;
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
+  const in3D = mode === "3d" && status === "ready";
 
+  // Choosing 2D also skips the 3D download.
   useEffect(() => {
+    if (mode !== "3d") return;
     let gone = false;
     void load3D().then((ok) => {
       if (!gone) setStatus(ok ? "ready" : "unavailable");
     });
     return () => void (gone = true);
-  }, []);
+  }, [mode]);
 
   const resetOrbit = () => {
     orbitRef.current = { ...NO_ORBIT };
@@ -64,7 +75,7 @@ export function PoolCanvas({
 
   /** Drag to look around the race. */
   const onPointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
-    if (statusRef.current !== "ready") return;
+    if (modeRef.current !== "3d" || statusRef.current !== "ready") return;
     const canvas = event.currentTarget;
     canvas.setPointerCapture(event.pointerId);
     let { clientX: x, clientY: y } = event;
@@ -140,8 +151,9 @@ export function PoolCanvas({
             viewRef.current, model, projection.swimmers, clock.elapsed,
             poolLength, width / height, focusRef.current, orbitRef.current
           );
-          if (!drawRace3D(ctx, rect, scene, shot, true)) {
-            if (statusRef.current === "loading") {
+          const flat = modeRef.current === "2d";
+          if (flat || !drawRace3D(ctx, rect, scene, shot, true)) {
+            if (!flat && statusRef.current === "loading") {
               ctx.fillStyle = "#04263b";
               ctx.fillRect(0, 0, width, height);
             } else {
@@ -151,6 +163,11 @@ export function PoolCanvas({
         }
         if (now - lastUi > 70) {
           lastUi = now;
+          // Notice if the browser takes 3D away (or gives it back) mid-race.
+          if (modeRef.current === "3d" && statusRef.current !== "loading") {
+            const current = status3D();
+            if (current !== "loading" && current !== statusRef.current) setStatus(current);
+          }
           onFrameRef.current(clock.elapsed, clock.playing);
         }
       }
@@ -172,17 +189,37 @@ export function PoolCanvas({
         onPointerDown={onPointerDown}
         onDoubleClick={resetOrbit}
         className="block aspect-[1040/620] w-full touch-pan-y bg-[#04263b]"
-        style={{ cursor: status === "ready" ? "grab" : undefined }}
+        style={{ cursor: in3D ? "grab" : undefined }}
         role="img"
         aria-label="Ten lane pool with animated swimmers"
       />
-      {status === "loading" && (
+      {mode === "3d" && status === "loading" && (
         <p className="pointer-events-none absolute inset-0 grid place-items-center text-sm font-semibold text-sky-100">
           Filling the pool…
         </p>
       )}
-      {status === "ready" && (
-        <div className="absolute bottom-3 left-3 flex flex-wrap items-center gap-2">
+      {mode === "3d" && status === "unavailable" && (
+        <p role="status" className="absolute inset-x-3 top-3 rounded-xl bg-amber-300 px-3 py-2 text-sm font-semibold text-amber-950">
+          3D isn&apos;t available on this device right now, so you&apos;re seeing the 2D pool.
+        </p>
+      )}
+      <div className="absolute inset-x-3 bottom-3 flex flex-wrap items-center gap-2">
+        <div role="group" aria-label="Pool style" className="flex rounded-full bg-slate-950/75 p-1 backdrop-blur">
+          {(["3d", "2d"] as const).map((item) => (
+            <button
+              key={item}
+              type="button"
+              aria-pressed={mode === item}
+              onClick={() => onMode(item)}
+              className={`rounded-full px-3 py-1.5 text-xs font-bold ${
+                mode === item ? "bg-white text-slate-950" : "text-slate-200 hover:bg-white/10"
+              }`}
+            >
+              {item.toUpperCase()}
+            </button>
+          ))}
+        </div>
+        {in3D && (
           <div role="group" aria-label="Camera" className="flex rounded-full bg-slate-950/75 p-1 backdrop-blur">
             {STUDIO_VIEWS.map((item) => (
               <button
@@ -198,17 +235,17 @@ export function PoolCanvas({
               </button>
             ))}
           </div>
-          {turned && (
-            <button
-              type="button"
-              onClick={resetOrbit}
-              className="rounded-full bg-slate-950/75 px-3 py-2 text-xs font-bold text-slate-200 backdrop-blur hover:bg-slate-900"
-            >
-              Reset view
-            </button>
-          )}
-        </div>
-      )}
+        )}
+        {in3D && turned && (
+          <button
+            type="button"
+            onClick={resetOrbit}
+            className="rounded-full bg-slate-950/75 px-3 py-2 text-xs font-bold text-slate-200 backdrop-blur hover:bg-slate-900"
+          >
+            Reset view
+          </button>
+        )}
+      </div>
     </div>
   );
 }

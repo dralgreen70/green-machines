@@ -73,6 +73,11 @@ export default function SignInForm() {
           {busy ? "One moment…" : mode === "create" ? "Create account" : "Sign in"}
         </button>
       </form>
+      {mode === "signin" && (
+        <p className="mt-4 text-center text-sm text-slate-400">
+          Forgot your password? Ask whoever runs LaneReel for your team to send you a reset link.
+        </p>
+      )}
       <p className="mt-4 text-center text-sm text-slate-400">
         {mode === "create" ? "Already have an account?" : "New to LaneReel?"}{" "}
         <button

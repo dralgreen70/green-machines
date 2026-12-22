@@ -19,7 +19,9 @@ async function load(params: Promise<Params>) {
 
 export async function generateMetadata({ params }: { params: Promise<Params> }): Promise<Metadata> {
   const found = await load(params);
-  if (!found) return { title: "Meet recap | LaneReel" };
+  // Open to anyone with the link, but kept out of search engines.
+  const robots = { index: false, follow: false };
+  if (!found) return { title: "Meet recap | LaneReel", robots };
   const { displayName, recap } = found;
   const summary =
     recap.bests > 0
@@ -28,6 +30,7 @@ export async function generateMetadata({ params }: { params: Promise<Params> }):
   return {
     title: `${displayName} at ${recap.meetName} | LaneReel`,
     description: `${displayName}'s meet recap: ${summary}`,
+    robots,
   };
 }
 

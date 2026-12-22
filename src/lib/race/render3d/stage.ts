@@ -244,18 +244,18 @@ export class RaceStage {
   private light: THREE.DirectionalLight;
   private clip = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0.06);
   private poolKey = "";
-  lost = false;
 
   constructor() {
     this.canvas = document.createElement("canvas");
-    this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, powerPreference: "high-performance" });
-    this.canvas.addEventListener("webglcontextlost", (event) => {
-      event.preventDefault();
-      this.lost = true;
+    this.renderer = new THREE.WebGLRenderer({
+      canvas: this.canvas,
+      antialias: true,
+      powerPreference: "high-performance",
+      // Keep the finished frame readable: Safari and faster-than-real-time
+      // exports can otherwise copy a blank or stale picture with drawImage.
+      preserveDrawingBuffer: true,
     });
-    this.canvas.addEventListener("webglcontextrestored", () => {
-      this.lost = false;
-    });
+    this.canvas.addEventListener("webglcontextlost", (event) => event.preventDefault());
     const r = this.renderer;
     r.setPixelRatio(1);
     r.toneMapping = THREE.ACESFilmicToneMapping;
@@ -424,6 +424,23 @@ export class RaceStage {
       })
     );
     this.scene.add(this.water);
+  }
+
+  /** The browser took the graphics context away (checked live, not by event). */
+  get lost(): boolean {
+    return this.renderer.getContext().isContextLost();
+  }
+
+  /**
+   * Give back the memory a large picture needed. The canvas only ever grows
+   * while drawing, so without this a phone stays at the size of its biggest
+   * export; the next frame grows it to just what that view needs.
+   */
+  trim(): void {
+    this.refraction?.dispose();
+    this.refraction = null;
+    this.waterUniforms.uScene!.value = null;
+    this.renderer.setSize(2, 2, false);
   }
 
   private setPool(L: number, course: Course): void {

@@ -97,7 +97,7 @@ export function prepareReel(
 export function drawReelFrame(
   ctx: CanvasRenderingContext2D,
   reel: Reel,
-  opts: { width: number; height: number; videoTime: number; live?: boolean }
+  opts: { width: number; height: number; videoTime: number; live?: boolean; flat?: boolean }
 ): void {
   const t = Math.max(0, Math.min(reel.total, opts.videoTime));
   let edgeStart = 0;
@@ -106,7 +106,7 @@ export function drawReelFrame(
     drawCard(ctx, opts, (c) => drawTitle(c, reel, t));
   } else if (t < reel.summaryStart) {
     const seg = reel.segments.find((s) => t >= s.start && t < s.end) ?? reel.segments[reel.segments.length - 1]!;
-    drawBroadcastFrame(ctx, seg.broadcast, { width: opts.width, height: opts.height, videoTime: t - seg.start, live: opts.live });
+    drawBroadcastFrame(ctx, seg.broadcast, { width: opts.width, height: opts.height, videoTime: t - seg.start, live: opts.live, flat: opts.flat });
     edgeStart = seg.start;
     edgeEnd = seg.end;
   } else {

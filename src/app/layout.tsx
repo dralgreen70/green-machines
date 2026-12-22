@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import Link from "next/link";
 import "./globals.css";
 import { LogoMark, Wordmark } from "@/components/brand/Logo";
+import { SITE_URL } from "@/lib/site";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -15,7 +16,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "https://green-machines.vercel.app"),
+  metadataBase: new URL(SITE_URL),
   title: "LaneReel | Every swim, replayed",
   description:
     "Turn your swimmer's meet times into broadcast-style race replays. Race their last best, see every drop, and share a reel with the family.",

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { safeDisplayName } from "@/lib/race/privacy";
 
 export async function GET(request: NextRequest) {
   try {
@@ -12,17 +13,12 @@ export async function GET(request: NextRequest) {
     }
 
     const swimmers = await prisma.swimmer.findMany({
-      where: {
-        OR: [
-          { firstName: { contains: name } },
-          { lastName: { contains: name } },
-        ],
-      },
+      // Not last names: a match would confirm the name we keep private.
+      where: { firstName: { contains: name } },
       select: {
         id: true,
         firstName: true,
         lastName: true,
-        usaSwimmingId: true,
         times: {
           orderBy: { date: "desc" },
           include: {
@@ -32,7 +28,13 @@ export async function GET(request: NextRequest) {
       },
     });
 
-    return NextResponse.json(swimmers);
+    return NextResponse.json(
+      swimmers.map(({ id, firstName, lastName, times }) => ({
+        id,
+        displayName: safeDisplayName(firstName, lastName),
+        times,
+      }))
+    );
   } catch (error) {
     console.error("Error searching times:", error);
     return NextResponse.json(

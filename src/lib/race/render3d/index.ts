@@ -37,6 +37,19 @@ export function status3D(): Status3D {
   return "loading";
 }
 
+/** Call when an export finishes: shrinks graphics memory back to the live view. */
+export function release3D(): void {
+  // Exporting makes live frames look slow, so start judging speed afresh.
+  slowFrames = 0;
+  step = 0;
+  if (!stage || stage.lost) return;
+  try {
+    stage.trim();
+  } catch (error) {
+    console.warn("Could not trim the 3D canvas", error);
+  }
+}
+
 /* Live views drop their internal resolution when a device can't keep up. */
 const STEPS = [1, 0.8, 0.62, 0.48];
 let step = 0;
