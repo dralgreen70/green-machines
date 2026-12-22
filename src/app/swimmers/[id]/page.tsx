@@ -3,7 +3,8 @@ import Link from "next/link";
 import { cookies } from "next/headers";
 import ProfileView from "@/components/recap/ProfileView";
 import FavoriteButton from "@/components/account/FavoriteButton";
-import { canOpenProfile, favoriteIds } from "@/lib/auth/profiles";
+import ShareLink from "@/components/account/ShareLink";
+import { canOpenProfile, favoriteIds, hiddenSwimmers } from "@/lib/auth/profiles";
 import { getViewer } from "@/lib/auth/viewer";
 import { loadSwimmerMeets } from "@/lib/recap/data";
 import { meetDates } from "@/lib/recap/recap";
@@ -23,6 +24,7 @@ export default async function SwimmerProfile({ params }: { params: Promise<{ id:
   const viewer = await getViewer(await cookies());
   const allowed = Number.isInteger(id) && id > 0 && (await canOpenProfile(viewer, id));
   const found = allowed ? await loadSwimmerMeets(id) : null;
+  const hidden = found != null && (await hiddenSwimmers()).has(id);
   const followed = found && viewer.user ? await favoriteIds(viewer.user.id) : null;
 
   return (
@@ -47,7 +49,17 @@ export default async function SwimmerProfile({ params }: { params: Promise<{ id:
             <Link href="/account" className="text-sm font-semibold text-emerald-300 hover:text-emerald-200">My swimmers</Link>
             <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
               <h1 className="text-4xl font-black tracking-tight sm:text-5xl">{found.displayName}</h1>
-              {followed && <FavoriteButton swimmerId={found.swimmer.id} favorite={followed.includes(found.swimmer.id)} />}
+              <div className="flex flex-wrap items-start gap-3">
+                {followed && <FavoriteButton swimmerId={found.swimmer.id} favorite={followed.includes(found.swimmer.id)} />}
+                {!hidden && (
+                  <ShareLink
+                    path={`/follow/${found.swimmer.id}`}
+                    text={`Follow ${found.displayName} on LaneReel:`}
+                    label="Invite friends"
+                    strong={false}
+                  />
+                )}
+              </div>
             </div>
             {found.meets.length === 0 ? (
               <p className="mt-4 text-slate-300">

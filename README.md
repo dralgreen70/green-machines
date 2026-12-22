@@ -42,6 +42,8 @@ stored; younger swimmers use a parent's account.
 
 - **Favorite**: any signed-in person can search by first name, follow a swimmer
   and open their profile (`/swimmers/[id]`), shown as "Avery T.". No approval.
+- **Invite friends**: `/follow/[id]` is a reusable link for group chats. It only lets
+  people follow; a manager link (`/join#code`) is for one person and gives control.
 - **Manage**: for the swimmer or their parent. Typing the full name of a swimmer
   nobody manages connects them right away. After that, a current manager approves
   requests or shares a single-use link (`/join#LR-XXXX-XXXX`, valid 14 days). Managers

@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { safeDisplayName } from "@/lib/race/privacy";
 import FavoriteButton from "./FavoriteButton";
 import InviteLink from "./InviteLink";
+import ShareLink from "./ShareLink";
 import FindSwimmers, { cardDetail, type Card } from "./FindSwimmers";
 
 interface MySwimmer {
@@ -241,6 +242,18 @@ export default function AccountView() {
                 </div>
               </div>
               <div className="mt-4 border-t border-slate-800 pt-4">
+                {!s.hidden && (
+                  <div className="mb-5">
+                    <ShareLink
+                      path={`/follow/${s.id}`}
+                      text={`Follow ${safeDisplayName(s.firstName, s.lastName)} on LaneReel:`}
+                      label="Invite friends"
+                    />
+                    <p className="mt-1.5 text-sm text-slate-400">
+                      One link for everyone, good for group chats. Friends can follow, but can&apos;t change anything.
+                    </p>
+                  </div>
+                )}
                 {invite ? (
                   <InviteLink code={invite.code} expiresAt={invite.expiresAt} swimmer={safeDisplayName(s.firstName, s.lastName)} />
                 ) : (
@@ -250,7 +263,7 @@ export default function AccountView() {
                     onClick={() => void makeInvite(s.id)}
                     className="text-sm font-bold text-emerald-300 underline disabled:opacity-60"
                   >
-                    {busy === `invite-${s.id}` ? "Making a code…" : `Invite ${s.firstName} or another parent to help manage`}
+                    {busy === `invite-${s.id}` ? "Making a code…" : `Add a manager (${s.firstName} or another parent)`}
                   </button>
                 )}
                 <button
