@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ProgressPanel, { type CutGroup } from "@/components/race/ProgressPanel";
+import ImportPanel from "@/components/race/ImportPanel";
 import { PoolCanvas, type LiveRace, type RenderMode } from "@/components/race/PoolCanvas";
-import { DEMO_STAR, SAMPLE_CSV, SAMPLE_MEET, createDemoHeat, createModeDemo, isDemoMode } from "@/lib/race/demo";
+import { DEMO_STAR, createDemoHeat, createModeDemo, isDemoMode } from "@/lib/race/demo";
 import { raceDrama } from "@/lib/race/render/drama";
 import { LiveSound } from "@/lib/race/render/liveSound";
 import { drawBroadcastFrame, prepareBroadcast } from "@/lib/race/render/broadcast";
@@ -19,9 +20,7 @@ import {
   strokeLabel,
 } from "@/lib/race/events";
 import { exportVerticalRace } from "@/lib/race/exportVideo";
-import { parseHyTek } from "@/lib/race/hytek";
 import { LANE_COLORS, NUM_LANES, emptyLane, laneIsActive } from "@/lib/race/lanes";
-import { parseCsv } from "@/lib/race/csv";
 import { raceLabel, safeDisplayName, shareLabel, studioName } from "@/lib/race/privacy";
 import { shareOrigin } from "@/lib/site";
 import { projectRace } from "@/lib/race/project";
@@ -32,7 +31,7 @@ import {
   ghostFromShare,
   shareFromModel,
 } from "@/lib/race/share";
-import { pastSelfHeat, progressionEvents, type Heat, type Milestone, type PastSwim } from "@/lib/race/progression";
+import { pastSelfHeat, pickProgression, progressionEvents, type Heat, type Milestone, type PastSwim } from "@/lib/race/progression";
 import { formatGap, parseSplitField } from "@/lib/race/timing";
 import type {
   Course,
@@ -40,7 +39,6 @@ import type {
   GhostSpec,
   HistorySwim,
   LaneEntry,
-  ParseReport,
   ParsedSwim,
   RaceModel,
   Stroke,
@@ -148,11 +146,6 @@ export default function RaceStudio() {
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [ready, setReady] = useState(false);
-  const [csvText, setCsvText] = useState("");
-  const [hytekText, setHytekText] = useState("");
-  const [hytekFile, setHytekFile] = useState("");
-  const [csvReport, setCsvReport] = useState<ParseReport | null>(null);
-  const [hytekReport, setHytekReport] = useState<ParseReport | null>(null);
   const [exporting, setExporting] = useState(false);
   const [exportProgress, setExportProgress] = useState(0);
   const [exportMessage, setExportMessage] = useState("");
@@ -248,12 +241,12 @@ export default function RaceStudio() {
           setRosterNote(
             data.length
               ? "Roster loaded. Names on the board stay as first name and last initial unless you reveal them on this device."
-              : "No roster yet. Type a time, or import a CSV or Hy-Tek file."
+              : "No roster yet. Type a time, or add times below."
           );
         }
       })
       .catch(() => {
-        if (!cancelled) setRosterNote("Roster unavailable. Manual entry, CSV, and Hy-Tek still work.");
+        if (!cancelled) setRosterNote("Roster unavailable. You can still type or paste times.");
       });
     return () => {
       cancelled = true;
@@ -544,9 +537,16 @@ export default function RaceStudio() {
     setPreviousTime("");
   }
 
-  function placeSwims(swims: ParsedSwim[]) {
+  function placeSwims(swims: ParsedSwim[], replace: boolean) {
+    if (replace) setGhosts([]);
+    liveRef.current.clock.elapsed = 0;
+    liveRef.current.clock.playing = false;
+    setElapsed(0);
+    setPlaying(false);
     setLanes((current) => {
-      const next = current.map((lane) => ({ ...lane }));
+      const next = replace
+        ? Array.from({ length: NUM_LANES }, (_, index) => emptyLane(index, swims[0]?.course))
+        : current.map((lane) => ({ ...lane }));
       for (const swim of swims) {
         let index = swim.lane != null ? swim.lane - 1 : next.findIndex((lane) => !laneIsActive(lane));
         if (index < 0 || index > 9 || (swim.lane == null && laneIsActive(next[index]!))) {
@@ -1433,129 +1433,31 @@ export default function RaceStudio() {
           </div>
         </section>
 
-        <section id="import" className="mt-6 rounded-2xl border border-slate-200 bg-white p-4 shadow">
-          <h2 className="text-lg font-extrabold text-slate-900">CSV and Hy-Tek</h2>
-          <p className="mt-1 text-sm text-slate-500">
-            Import a heat without the USA Swimming scraper. CSV needs a header. Hy-Tek accepts .hy3, .cl2, .sd3, or pasted Meet Manager results.
-          </p>
-          <div className="mt-4 grid gap-4 lg:grid-cols-2">
-            <div>
-              <div className="mb-2 flex gap-2">
-                <button type="button" onClick={() => { setCsvText(SAMPLE_CSV); setCsvReport(parseCsv(SAMPLE_CSV)); }} className="rounded-lg bg-slate-100 px-3 py-1 text-sm font-bold">
-                  Load CSV sample
-                </button>
-                <label className="rounded-lg bg-slate-100 px-3 py-1 text-sm font-bold">
-                  Upload CSV
-                  <input
-                    type="file"
-                    accept=".csv,text/csv"
-                    className="hidden"
-                    onChange={(event) => {
-                      const file = event.target.files?.[0];
-                      if (!file) return;
-                      file.text().then((text) => {
-                        setCsvText(text);
-                        setCsvReport(parseCsv(text));
-                      });
-                    }}
-                  />
-                </label>
-              </div>
-              <textarea
-                aria-label="CSV times"
-                value={csvText}
-                onChange={(event) => {
-                  setCsvText(event.target.value);
-                  setCsvReport(event.target.value.trim() ? parseCsv(event.target.value) : null);
-                }}
-                rows={8}
-                className="w-full rounded-xl border px-3 py-2 font-mono text-xs"
-                placeholder="lane,name,event,course,stroke,time,splits"
-              />
-              <ReportView report={csvReport} onApply={() => csvReport && placeSwims(csvReport.swims)} />
-            </div>
-            <div>
-              <div className="mb-2 flex flex-wrap gap-2">
-                <button type="button" onClick={() => { setHytekText(SAMPLE_MEET); setHytekFile("results.txt"); setHytekReport(parseHyTek(SAMPLE_MEET, "results.txt")); }} className="rounded-lg bg-slate-100 px-3 py-1 text-sm font-bold">
-                  Load Meet Manager sample
-                </button>
-                <label className="rounded-lg bg-slate-100 px-3 py-1 text-sm font-bold">
-                  Upload .hy3 / .cl2 / .sd3
-                  <input
-                    type="file"
-                    accept=".hy3,.cl2,.sd3,.txt"
-                    className="hidden"
-                    onChange={(event) => {
-                      const file = event.target.files?.[0];
-                      if (!file) return;
-                      file.text().then((text) => {
-                        setHytekText(text);
-                        setHytekFile(file.name);
-                        setHytekReport(parseHyTek(text, file.name));
-                      });
-                    }}
-                  />
-                </label>
-              </div>
-              <textarea
-                aria-label="Hy-Tek results"
-                value={hytekText}
-                onChange={(event) => {
-                  setHytekText(event.target.value);
-                  setHytekReport(event.target.value.trim() ? parseHyTek(event.target.value, hytekFile) : null);
-                }}
-                rows={8}
-                className="w-full rounded-xl border px-3 py-2 font-mono text-xs"
-                placeholder="Paste Meet Manager results or a Hy-Tek export"
-              />
-              <ReportView report={hytekReport} onApply={() => hytekReport && placeSwims(hytekReport.swims)} />
-            </div>
-          </div>
-        </section>
+        <ImportPanel
+          onRace={(swims, replace) => {
+            placeSwims(swims, replace);
+            document.getElementById("heat")?.scrollIntoView({ behavior: "smooth" });
+          }}
+          onPastSelf={(swims) => {
+            const first = swims[0]!;
+            const heat = pastSelfHeat(
+              {
+                swimmerId: null,
+                firstName: first.firstName,
+                lastName: first.lastName,
+                displayName: safeDisplayName(first.firstName, first.lastName),
+                isMinor: first.isMinor,
+                visibility: "private",
+              },
+              pickProgression(swims.map((swim, index) => ({ ...swim, id: `import-${index}` })))
+            );
+            if (!heat) return false;
+            loadHeat(heat);
+            document.getElementById("heat")?.scrollIntoView({ behavior: "smooth" });
+            return true;
+          }}
+        />
       </div>
     </main>
-  );
-}
-
-function ReportView({ report, onApply }: { report: ParseReport | null; onApply: () => void }) {
-  if (!report) return null;
-  return (
-    <div className="mt-2 space-y-2 text-sm">
-      {report.warnings.map((warning) => (
-        <p key={warning} className="text-amber-800">{warning}</p>
-      ))}
-      {report.errors.map((error) => (
-        <p key={error} className="text-red-700">{error}</p>
-      ))}
-      {report.swims.length > 0 && (
-        <>
-          <div className="max-h-36 overflow-auto rounded-lg border">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50">
-                <tr>
-                  <th className="px-2 py-1">Lane</th>
-                  <th className="px-2 py-1">Swimmer</th>
-                  <th className="px-2 py-1">Event</th>
-                  <th className="px-2 py-1">Time</th>
-                </tr>
-              </thead>
-              <tbody>
-                {report.swims.slice(0, 12).map((swim, index) => (
-                  <tr key={`${swim.lastName}-${index}`} className="border-t">
-                    <td className="px-2 py-1">{swim.lane ?? "—"}</td>
-                    <td className="px-2 py-1">{safeDisplayName(swim.firstName, swim.lastName)}</td>
-                    <td className="px-2 py-1">{swim.eventName}</td>
-                    <td className="px-2 py-1 font-mono">{formatTime(swim.timeInSeconds)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <button type="button" onClick={onApply} className="rounded-lg bg-green-700 px-3 py-2 text-sm font-bold text-white">
-            Fill lanes
-          </button>
-        </>
-      )}
-    </div>
   );
 }

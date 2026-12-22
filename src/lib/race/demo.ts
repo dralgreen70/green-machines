@@ -87,9 +87,9 @@ export function createDemoHeat(): {
 }
 
 export const SAMPLE_CSV = `lane,name,event,course,stroke,time,splits,meet,date
-3,Sydney Gale,100 Free,SCY,freestyle,57.90,27.80;30.10,New Year Meet,2026-01-18
-4,Mady Gale,100 Free,SCY,freestyle,58.42,28.10;30.32,New Year Meet,2026-01-18
-5,Lilly Gale,100 Free,SCY,freestyle,1:02.15,29.80;32.35,New Year Meet,2026-01-18
+3,Skye Marsh,100 Free,SCY,freestyle,57.90,27.80;30.10,New Year Meet,2026-01-18
+4,Nora Vale,100 Free,SCY,freestyle,58.42,28.10;30.32,New Year Meet,2026-01-18
+5,Riley Cole,100 Free,SCY,freestyle,1:02.15,29.80;32.35,New Year Meet,2026-01-18
 `;
 
 export const SAMPLE_MEET = `Winter Invite
@@ -97,13 +97,13 @@ Event 5  Girls 100 Yard Freestyle
 ================================================================
     Name                    Age Team                 Finals Time
 ================================================================
-  1 Gale, Sydney              14 RACE                   57.90
+  1 Marsh, Skye                14 RACE                   57.90
       27.80    30.10
-  2 Gale, Mady                13 RACE                   58.42
+  2 Vale, Nora                13 RACE                   58.42
       28.10    30.32
-  3 Gale, Lilly               11 RACE                 1:02.15
+  3 Cole, Riley               11 RACE                 1:02.15
       29.80    32.35
- -- Gale, Tess                 12 RACE                    NS
+ -- Reyes, Tess                 12 RACE                    NS
 `;
 
 /* ---- One made-up race for each thing only LaneReel can show ---- */

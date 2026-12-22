@@ -129,6 +129,8 @@ export interface ParsedSwim {
   distance: number | null;
   stroke: Stroke;
   course: Course;
+  /** The file didn't say which pool, so `course` is the likely one. */
+  courseGuessed?: boolean;
   timeInSeconds: number;
   splits: Split[];
   meetName: string;
@@ -137,7 +139,7 @@ export interface ParsedSwim {
 }
 
 export interface ParseReport {
-  format: "csv" | "sdif" | "hy3" | "meet-manager" | "unknown";
+  format: "csv" | "sdif" | "hy3" | "meet-manager" | "pasted" | "unknown";
   swims: ParsedSwim[];
   warnings: string[];
   errors: string[];

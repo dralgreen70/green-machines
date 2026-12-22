@@ -1,5 +1,4 @@
-import { parseCsv } from "../race/csv";
-import { parseHyTek } from "../race/hytek";
+import { parseAnyTimes } from "../race/importTimes";
 import type { ParsedSwim } from "../race/types";
 
 export interface ReadResult {
@@ -9,7 +8,7 @@ export interface ReadResult {
   errors: string[];
 }
 
-const RESULT_FILE = /\.(hy3|cl2|sd3|txt|csv)$/i;
+const RESULT_FILE = /\.(hy3|cl2|sd3|txt|csv|tsv)$/i;
 
 function decode(bytes: Uint8Array): string {
   const utf8 = new TextDecoder("utf-8", { fatal: false }).decode(bytes);
@@ -18,7 +17,7 @@ function decode(bytes: Uint8Array): string {
 }
 
 function parseOne(name: string, text: string, out: ReadResult): void {
-  const report = /\.csv$/i.test(name) ? parseCsv(text) : parseHyTek(text, name);
+  const report = parseAnyTimes(text, name);
   if (report.swims.length) {
     out.swims.push(...report.swims);
     out.notes.push(`${name}: ${report.swims.length} swims`);

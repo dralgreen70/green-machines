@@ -68,7 +68,7 @@ function readTime(raw: string): { time: number | null; code: string | null } {
   return { time: parseRaceTime(trimmed), code: null };
 }
 
-function detectFormat(text: string, filename: string): Format {
+export function detectFormat(text: string, filename: string): Format {
   const ext = filename.toLowerCase();
   if (ext.endsWith(".hy3")) return "hy3";
   if (ext.endsWith(".cl2") || ext.endsWith(".sd3")) return "sdif";

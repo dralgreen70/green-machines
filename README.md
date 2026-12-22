@@ -112,6 +112,16 @@ Check a live pull without a database:
 npx tsx scripts/sync-lsc.ts --dry-run --swimmers "Madyson Green,Lilly Green,Sydney Steiger"
 ```
 
+## Adding times
+
+`parseAnyTimes` in `src/lib/race/importTimes.ts` reads whatever people have: Hy-Tek
+`.hy3`/`.sd3`/`.cl2` and Meet Manager text, a CSV or sheet with headings, or times
+copied from SwimCloud, Meet Mobile or a spreadsheet. `checkSwim` flags each row
+(impossible times, no date, a guessed course). Race Studio's **Add times** panel shows
+the result to race or to save to a swimmer you manage; `/upload` uses the same reader.
+Everything is read in the browser. If a site changes its layout, add a sample of the
+new one to `importTimes.test.ts` first.
+
 ## Parent uploads
 
 Families add a meet at `/upload` by dropping in the results file the meet

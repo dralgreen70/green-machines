@@ -14,6 +14,7 @@ import {
   type RosterSwimmer,
   type UploadSwim,
 } from "@/lib/uploads/plan";
+import { parseAnyTimes } from "@/lib/race/importTimes";
 import { readResultFiles, type ReadResult } from "@/lib/uploads/readFiles";
 import { isImage, readScreenshots } from "@/lib/uploads/readScreenshots";
 
@@ -135,6 +136,28 @@ export default function UploadResults() {
   const athletes = useMemo<FileAthlete[]>(() => (read ? athletesIn(read.swims) : []), [read]);
   const athleteByKey = useMemo(() => new Map(athletes.map((a) => [a.key, a])), [athletes]);
 
+  const showResult = (result: ReadResult) => {
+    setRead(result);
+    const found = athletesIn(result.swims);
+    const matched = matchRoster(roster, found);
+    // Times pasted without a name, and only one swimmer they could be for.
+    const nameless = found.find((a) => a.key === "|");
+    if (nameless && roster.length === 1) matched.get(roster[0]!.id)!.push(nameless.key);
+    setPicks(Object.fromEntries(matched));
+    const meet = commonMeet(result.swims);
+    setMeetName(meet.meetName);
+    setMeetDate(meet.date);
+  };
+
+  const [pasted, setPasted] = useState("");
+  const onPaste = () => {
+    const report = parseAnyTimes(pasted);
+    setPlans(null);
+    setDone(null);
+    setError("");
+    showResult({ swims: report.swims, notes: report.warnings, errors: report.errors });
+  };
+
   const onFiles = async (list: FileList | File[] | null) => {
     const files = list ? Array.from(list) : [];
     if (!files.length) return;
@@ -155,13 +178,7 @@ export default function UploadResults() {
           result.errors.push("You can still add this meet with the results file: see \"Where's the file?\" below.");
         }
       }
-      setRead(result);
-      const found = athletesIn(result.swims);
-      const matched = matchRoster(roster, found);
-      setPicks(Object.fromEntries(matched));
-      const meet = commonMeet(result.swims);
-      setMeetName(meet.meetName);
-      setMeetDate(meet.date);
+      showResult(result);
     } finally {
       setReading(false);
     }
@@ -299,6 +316,26 @@ export default function UploadResults() {
               </label>
             </div>
             <details className="mt-4 rounded-2xl border border-slate-800 bg-slate-900/40 px-4 py-3 text-sm text-slate-300">
+              <summary className="cursor-pointer font-bold text-slate-100">Or paste times</summary>
+              <p className="mt-3">Copy them from a website, Meet Mobile or a spreadsheet. One swim per line works best.</p>
+              <textarea
+                aria-label="Paste times"
+                rows={5}
+                value={pasted}
+                onChange={(e) => setPasted(e.target.value)}
+                placeholder="100 Y Free   58.42   Winter Finals   Dec 12, 2025"
+                className="mt-2 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-base text-slate-100 sm:text-sm"
+              />
+              <button
+                type="button"
+                disabled={!pasted.trim()}
+                onClick={onPaste}
+                className="mt-2 rounded-full bg-emerald-400 px-5 py-2 font-black text-emerald-950 hover:bg-emerald-300 disabled:opacity-50"
+              >
+                Read these times
+              </button>
+            </details>
+            <details className="mt-4 rounded-2xl border border-slate-800 bg-slate-900/40 px-4 py-3 text-sm text-slate-300">
               <summary className="cursor-pointer font-bold text-slate-100">How do I get these?</summary>
               <div className="mt-3 space-y-3">
                 <p>
@@ -352,7 +389,7 @@ export default function UploadResults() {
                             const a = athleteByKey.get(key);
                             return a ? (
                               <span key={key} className="flex items-center gap-1 rounded-full bg-emerald-500/15 py-1 pl-3 pr-1 text-sm font-semibold text-emerald-100">
-                                {a.lastName}, {a.firstName} · {a.swims.length}
+                                {a.key === "|" ? "No name given" : `${a.lastName}, ${a.firstName}`} · {a.swims.length}
                                 <button
                                   type="button"
                                   onClick={() => setMine(mine.filter((k) => k !== key))}
@@ -375,7 +412,7 @@ export default function UploadResults() {
                               .filter((a) => !taken.has(a.key))
                               .map((a) => (
                                 <option key={a.key} value={a.key}>
-                                  {a.lastName}, {a.firstName} · {a.swims.length} {a.swims.length === 1 ? "swim" : "swims"}
+                                  {a.key === "|" ? "No name given" : `${a.lastName}, ${a.firstName}`} · {a.swims.length} {a.swims.length === 1 ? "swim" : "swims"}
                                 </option>
                               ))}
                           </select>

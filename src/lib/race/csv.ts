@@ -164,6 +164,7 @@ export function parseCsv(text: string): ParseReport {
     const course = value("course")
       ? normalizeCourse(value("course"), parsedEvent.course ?? courseFromText(eventText) ?? "SCY")
       : parsedEvent.course ?? courseFromText(eventText) ?? "SCY";
+    const courseGuessed = !value("course") && !parsedEvent.course && !courseFromText(eventText);
     const distance = parsedEvent.distance;
     const totalDistance =
       distance && distance > 0
@@ -203,6 +204,7 @@ export function parseCsv(text: string): ParseReport {
       distance,
       stroke,
       course,
+      ...(courseGuessed ? { courseGuessed } : {}),
       timeInSeconds: time,
       splits: parseSplitField(value("splits"), time, totalDistance),
       meetName: value("meet"),
