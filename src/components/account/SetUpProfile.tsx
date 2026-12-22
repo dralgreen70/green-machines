@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { safeDisplayName } from "@/lib/race/privacy";
 import { cardDetail, type Card } from "./FindSwimmers";
+import ShareLink from "./ShareLink";
 
 const field = "w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-base text-white";
 const primary = "w-full rounded-full bg-emerald-400 px-5 py-3 text-center font-black text-emerald-950 hover:bg-emerald-300 disabled:opacity-60";
@@ -12,7 +14,7 @@ export default function SetUpProfile() {
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [matches, setMatches] = useState<Card[] | null>(null);
-  const [done, setDone] = useState<{ id: number | null; pending: boolean } | null>(null);
+  const [done, setDone] = useState<{ id: number | null; pending: boolean; displayName: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -28,7 +30,13 @@ export default function SetUpProfile() {
     setBusy(false);
     if (!res?.ok) setError(data.error ?? "That didn't work. Try again.");
     else if (Array.isArray(data.matches)) setMatches(data.matches as Card[]);
-    else setDone({ id: typeof data.swimmerId === "number" ? data.swimmerId : null, pending: data.pending === true });
+    else
+      setDone({
+        id: typeof data.swimmerId === "number" ? data.swimmerId : null,
+        pending: data.pending === true,
+        // The name on the profile they picked, which may not be how they typed it.
+        displayName: matches?.find((m) => m.id === choice.confirmId)?.displayName ?? safeDisplayName(firstName, lastName),
+      });
   };
 
   if (done) {
@@ -40,7 +48,20 @@ export default function SetUpProfile() {
             ? "Someone already manages this profile. You'll see it under My swimmers when they say yes."
             : "Every week we look for new results from Pacific and North Texas meets. You can also add a meet yourself, even from a screenshot."}
         </p>
-        <Link href={done.id ? `/swimmers/${done.id}` : "/account"} className={`mt-4 block ${primary}`}>
+        {done.id && (
+          <div className="mt-5 rounded-2xl border border-emerald-400/40 bg-slate-900/60 p-4">
+            <p className="font-extrabold">Bring your team</p>
+            <p className="mt-1 text-sm text-slate-300">Your own link for the group chat. Friends get their own profile and can follow you.</p>
+            <div className="mt-3">
+              <ShareLink
+                path={`/follow/${done.id}`}
+                text={`Join ${done.displayName} on LaneReel and set up your own swim profile:`}
+                label="Invite your friends"
+              />
+            </div>
+          </div>
+        )}
+        <Link href={done.id ? `/swimmers/${done.id}` : "/account"} className={`mt-5 block rounded-full px-5 py-3 text-center font-black ${done.id ? "border border-slate-700 text-slate-100 hover:border-slate-500" : "bg-emerald-400 text-emerald-950 hover:bg-emerald-300"}`}>
           {done.id ? "See my profile" : "Go to My swimmers"}
         </Link>
         {done.id && (
