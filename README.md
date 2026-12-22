@@ -57,6 +57,19 @@ After a release that adds tables, run **Actions > Apply database updates** on
 GitHub. It applies every file in `prisma/migrations/`, which are all safe to run
 again. Until then the site says the feature isn't switched on yet.
 
+## Racing the past and chasing cuts
+
+Race Studio has two presets under the pool. **Race past self** puts up to four
+best times of one event side by side ("Oct 2024", "Jun 2025", "Current PB"),
+chosen in `src/lib/race/progression.ts`. **Next cut ghost** adds the next faster
+USA Swimming motivational time as a gold line, from the 2024-2028 tables in
+`src/lib/standards/motivational.ts` (18 and under, individual events). When
+USA Swimming publishes new tables, replace that file and `npm test` checks every row.
+
+Managers can turn on time cuts for a swimmer at `/account` (girls or boys, birth
+month and year) so the right table is picked for them. That lives in `SwimmerCuts`,
+is sent only to the people who manage the swimmer, and never goes in a share link.
+
 ## Email
 
 Password resets, requests to manage a swimmer, and approvals are emailed through

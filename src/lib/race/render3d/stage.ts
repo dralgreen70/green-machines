@@ -758,7 +758,7 @@ export class RaceStage {
       const pose = bodyPose(s, L, { ready: input.ready, place: input.places?.get(s.laneIndex) });
       const rig = s.ghost ? this.rig("ghost", ghost++) : this.rig("real", real++);
       rig.root.visible = true;
-      rig.setLook(s.color, skinTone(s.laneIndex));
+      rig.setLook(s.color, skinTone(s.look ?? s.laneIndex));
       rig.apply(pose, z);
       if (!s.ghost) {
         swimmerEffects(s, L, z, pose.x, sink);

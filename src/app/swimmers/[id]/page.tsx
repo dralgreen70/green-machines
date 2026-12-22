@@ -67,7 +67,7 @@ export default async function SwimmerProfile({ params }: { params: Promise<{ id:
               </p>
             ) : (
               <>
-                <ProfileView events={progressFor(found.swimmer, found.meets)} />
+                <ProfileView swimmerId={found.swimmer.id} events={progressFor(found.swimmer, found.meets)} />
                 <h2 className="mt-12 text-2xl font-extrabold">Meets</h2>
                 <ul className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                   {found.meets.map((meet) => (

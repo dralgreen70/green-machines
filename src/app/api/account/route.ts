@@ -5,6 +5,7 @@ import { normalizeEmail, passwordProblem } from "@/lib/auth/account";
 import { CLAIM_PREFIX, parseClaim } from "@/lib/auth/claims";
 import { oldEnough, UNDER_AGE_MESSAGE } from "@/lib/auth/age";
 import { favoriteIds, hiddenSwimmers, swimmerCards } from "@/lib/auth/profiles";
+import { cutProfiles } from "@/lib/auth/cuts";
 import { hashPassword } from "@/lib/auth/password";
 import { accountRoute, fail, withUserSession } from "@/lib/auth/respond";
 import { getViewer } from "@/lib/auth/viewer";
@@ -84,6 +85,7 @@ export async function GET(request: NextRequest) {
     const mine = new Set(guardians.map((g) => g.swimmer.id));
     const [hidden, followed] = await Promise.all([hiddenSwimmers(), favoriteIds(viewer.user.id)]);
     const favorites = followed && (await swimmerCards(followed.filter((id) => mine.has(id) || !hidden.has(id))));
+    const cuts = await cutProfiles([...mine]);
     const claims = await openClaims(
       viewer.user.id,
       viewer.user.isAdmin,
@@ -100,6 +102,7 @@ export async function GET(request: NextRequest) {
         lastName: swimmer.lastName,
         times: swimmer._count.times,
         managers: swimmer._count.guardians,
+        cuts: cuts.get(swimmer.id) ?? null,
         hidden: hidden.has(swimmer.id),
       })),
       unclaimed: unclaimed.map((s) => ({ id: s.id, firstName: s.firstName, lastName: s.lastName, times: s._count.times })),

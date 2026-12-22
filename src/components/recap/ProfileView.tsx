@@ -10,7 +10,7 @@ const shortDate = (iso: string) =>
   new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 
 /** Pick an event to see its graph; every event's best time is in the list. */
-export default function ProfileView({ events }: { events: EventProgress[] }) {
+export default function ProfileView({ swimmerId, events }: { swimmerId: number; events: EventProgress[] }) {
   const [key, setKey] = useState(events[0]?.key ?? "");
   const event = events.find((e) => e.key === key) ?? events[0];
   if (!event) return null;
@@ -53,12 +53,20 @@ export default function ProfileView({ events }: { events: EventProgress[] }) {
           )}
         </div>
         {event.raceHref && (
-          <Link
-            href={event.raceHref}
-            className="mt-4 inline-block rounded-full bg-emerald-400 px-5 py-2.5 font-black text-emerald-950 hover:bg-emerald-300"
-          >
-            Watch it race the old best
-          </Link>
+          <div className="mt-4 flex flex-wrap gap-3">
+            <Link
+              href={`/race?past=${swimmerId}&event=${encodeURIComponent(event.best.eventName)}`}
+              className="rounded-full bg-emerald-400 px-5 py-2.5 font-black text-emerald-950 hover:bg-emerald-300"
+            >
+              Race past self
+            </Link>
+            <Link
+              href={event.raceHref}
+              className="rounded-full border border-slate-600 px-5 py-2.5 font-bold text-white hover:border-slate-400"
+            >
+              Best vs. old best
+            </Link>
+          </div>
         )}
       </section>
     </div>

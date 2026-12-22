@@ -21,8 +21,21 @@ model Swimmer {
   guardians       Guardian[]
   favorites       Favorite[]
   invites         Invite[]
+  cuts            SwimmerCuts?
 
   @@unique([firstName, lastName])
+}
+
+/// Which time standards a swimmer is chasing. Optional, entered by their family,
+/// and never sent to anyone else. Birth month only, never the day.
+model SwimmerCuts {
+  swimmerId  Int      @id
+  /// "girls" or "boys", as USA Swimming names the tables.
+  cutTable   String
+  birthMonth Int
+  birthYear  Int
+  updatedAt  DateTime @default(now())
+  swimmer    Swimmer  @relation(fields: [swimmerId], references: [id], onDelete: Cascade)
 }
 
 model SwimTime {

@@ -44,6 +44,8 @@ export interface LaneEntry {
   splits: Split[];
   splitsText: string;
   color: string;
+  /** Shown in place of the name when one swimmer fills several lanes: "Oct 2024". */
+  label?: string;
   meetName: string;
   date: string;
   history: HistorySwim[];

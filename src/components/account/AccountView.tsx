@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { safeDisplayName } from "@/lib/race/privacy";
+import CutSettings, { type CutProfile } from "./CutSettings";
 import FavoriteButton from "./FavoriteButton";
 import InviteLink from "./InviteLink";
 import InvitePanel from "./InvitePanel";
@@ -16,6 +17,7 @@ interface MySwimmer {
   lastName: string;
   times: number;
   managers: number;
+  cuts: CutProfile | null;
   hidden: boolean;
 }
 
@@ -250,6 +252,21 @@ export default function AccountView() {
                   invite={invite}
                   busy={busy !== ""}
                   onMakeInvite={() => void makeInvite(s.id)}
+                />
+                <CutSettings
+                  key={JSON.stringify(s.cuts)}
+                  firstName={s.firstName}
+                  cuts={s.cuts}
+                  busy={busy !== ""}
+                  onSave={(next) =>
+                    void run(
+                      `cuts-${s.id}`,
+                      "/api/account/cuts",
+                      { swimmerId: s.id, ...(next ?? { table: null }) },
+                      next ? `Saved. Race Studio now knows ${s.firstName}'s next cut.` : "Forgotten.",
+                      "PUT"
+                    )
+                  }
                 />
                 <button
                   type="button"

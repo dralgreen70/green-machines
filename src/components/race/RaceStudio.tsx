@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import ProgressPanel, { type CutGroup } from "@/components/race/ProgressPanel";
 import { PoolCanvas, type LiveRace, type RenderMode } from "@/components/race/PoolCanvas";
 import { DEMO_STAR, SAMPLE_CSV, SAMPLE_MEET, createDemoHeat } from "@/lib/race/demo";
 import { raceDrama } from "@/lib/race/render/drama";
@@ -31,6 +32,7 @@ import {
   ghostFromShare,
   shareFromModel,
 } from "@/lib/race/share";
+import { pastSelfHeat, progressionEvents, type Heat, type Milestone, type PastSwim } from "@/lib/race/progression";
 import { formatGap, parseSplitField } from "@/lib/race/timing";
 import type {
   Course,
@@ -54,6 +56,7 @@ interface RosterSwimmer {
   displayName?: string;
   isMinor?: boolean;
   visibility?: Visibility;
+  cuts?: CutGroup | null;
   _count?: { times: number };
 }
 
@@ -65,6 +68,7 @@ interface ApiTime {
   meetName: string;
   course: string;
   splits: LaneEntry["splits"];
+  swimmer?: { displayName?: string };
 }
 
 const SPEEDS = [0.5, 1, 1.5, 2];
@@ -170,6 +174,8 @@ export default function RaceStudio() {
   const [otherStroke, setOtherStroke] = useState<Stroke>("freestyle");
   const [otherCourse, setOtherCourse] = useState<Course>("SCY");
   const [rosterGhostId, setRosterGhostId] = useState<number | "">("");
+  /** "0.42s to A Cut", while the next-cut line is in the race. */
+  const [cutCall, setCutCall] = useState<{ ghostId: string; text: string } | null>(null);
   const [previousTime, setPreviousTime] = useState("");
   const [previousDate, setPreviousDate] = useState("2025-11-09");
 
@@ -297,6 +303,39 @@ export default function RaceStudio() {
     setPlaying(false);
   }, []);
 
+  /** Put a ready-made heat in the pool, at the start. */
+  const loadHeat = useCallback((heat: Heat, nextGhosts: GhostSpec[] = []) => {
+    setLanes(heat.lanes);
+    setGhosts(nextGhosts);
+    setHeatName(heat.heatName);
+    setCourse(heat.course);
+    setSelected(heat.focus);
+    setHistoryId("");
+    liveRef.current.clock.elapsed = 0;
+    liveRef.current.clock.playing = false;
+    setElapsed(0);
+    setPlaying(false);
+  }, []);
+
+  const racePastSelf = useCallback(
+    (swimmer: RosterSwimmer, milestones: Milestone<PastSwim>[]) => {
+      const heat = pastSelfHeat(
+        {
+          swimmerId: swimmer.id,
+          ...studioName(swimmer),
+          displayName: safeDisplayName(studioName(swimmer).firstName, studioName(swimmer).lastName),
+          isMinor: swimmer.isMinor !== false,
+          visibility: swimmer.visibility ?? "private",
+        },
+        milestones
+      );
+      if (!heat) return false;
+      loadHeat(heat);
+      return true;
+    },
+    [loadHeat]
+  );
+
   /** An empty pool to fill with your own swimmers. */
   const startBlank = () => {
     setLanes(Array.from({ length: NUM_LANES }, (_, index) => emptyLane(index, course)));
@@ -336,6 +375,21 @@ export default function RaceStudio() {
     const at = Number(params.get("t"));
     if (params.get("demo") === "1") {
       applyDemo(Number.isFinite(at) ? at : 24);
+    } else if (params.get("past")) {
+      // From a swimmer's profile: /race?past=12&event=100 FR SCY
+      const id = Number(params.get("past"));
+      const wanted = params.get("event");
+      applyDemo(0);
+      void loadTimes(id)
+        .then((times) => {
+          const events = progressionEvents(times);
+          const event = events.find((e) => e.eventName === wanted) ?? events[0];
+          const displayName = times[0]?.swimmer?.displayName;
+          if (!event || !displayName || !racePastSelf({ id, displayName }, event.milestones)) {
+            setShareMessage("There aren't two best times to race yet, so here's the demo.");
+          }
+        })
+        .catch(() => setShareMessage("Couldn't load those times, so here's the demo."));
     } else if (params.get("r")) {
       const decoded = decodeShare(params.get("r") ?? "");
       if ("error" in decoded) setShareMessage(decoded.error);
@@ -362,7 +416,9 @@ export default function RaceStudio() {
       applyDemo(0);
     }
     setReady(true);
-  }, [applyDemo, applySetup]);
+    // Only the address this page was opened with matters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -402,6 +458,7 @@ export default function RaceStudio() {
     updateLane(selected, {
       swimmerId: swimmer.id,
       ...studioName(swimmer),
+      label: undefined,
       isMinor,
       visibility,
       query: raceLabel(studioName(swimmer).firstName, studioName(swimmer).lastName, { revealFullName: reveal }),
@@ -605,6 +662,43 @@ export default function RaceStudio() {
     });
   }
 
+  /** The selected lane if it has a time, or the fastest one. */
+  const cutLane = useMemo(() => {
+    const current = lanes[selected];
+    if (current && laneIsActive(current)) return current;
+    return lanes.filter(laneIsActive).sort((a, b) => a.timeInSeconds! - b.timeInSeconds!)[0] ?? null;
+  }, [lanes, selected]);
+
+  async function addNextCut(group: CutGroup): Promise<string> {
+    if (!cutLane?.timeInSeconds) return "Pick a lane with a time first.";
+    const { cutCallout, nextCut, standardsFor } = await import("@/lib/standards");
+    const event = {
+      ...group,
+      course: cutLane.course,
+      distance: cutLane.lengths * poolLengthFor(cutLane.course),
+      stroke: cutLane.stroke,
+    };
+    if (!standardsFor(event)) return "USA Swimming has no standards for this event in that age group.";
+    const cut = nextCut(event, cutLane.timeInSeconds);
+    if (!cut) return "Already faster than the AAAA cut, the top one. Try a target time instead.";
+    const id = `next-cut-${cut.level}-${cut.time}`;
+    addGhost({
+      id,
+      mode: "cut",
+      label: `${cut.level} Cut ${formatTime(cut.time)}`,
+      timeInSeconds: cut.time,
+      splits: [],
+      lengths: cutLane.lengths,
+      stroke: cutLane.stroke,
+      course: cutLane.course,
+      laneIndex: null,
+      color: "#fbbf24",
+    });
+    const text = cutCallout(cut);
+    setCutCall({ ghostId: id, text });
+    return `${text}. ${cut.has ? `Already has the ${cut.has}.` : ""} The gold line swims the ${cut.level} pace.`.replace("  ", " ");
+  }
+
   function addOtherSwimmer(partial: {
     firstName: string;
     lastName: string;
@@ -737,7 +831,7 @@ export default function RaceStudio() {
           </div>
         </div>
 
-        <section className="overflow-hidden rounded-3xl border border-slate-800 bg-slate-950 text-white shadow-2xl">
+        <section id="heat" className="scroll-mt-4 overflow-hidden rounded-3xl border border-slate-800 bg-slate-950 text-white shadow-2xl">
           <div className="flex flex-wrap items-center justify-between gap-3 bg-gradient-to-r from-slate-950 to-emerald-950 px-4 py-3">
             <div className="min-w-0 flex-1">
               <div className="text-[11px] font-semibold tracking-[0.22em] text-emerald-300">LIVE HEAT</div>
@@ -813,6 +907,9 @@ export default function RaceStudio() {
               ))
             )}
           </div>
+          {cutCall && ghosts.some((g) => g.id === cutCall.ghostId) && (
+            <p className="bg-amber-400 px-4 py-2 text-center text-lg font-black text-amber-950">{cutCall.text}</p>
+          )}
           {projection.deltas.length > 0 && (
             <div className="flex flex-wrap gap-3 bg-slate-900 px-4 py-2 text-xs text-emerald-100">
               {projection.deltas
@@ -886,6 +983,10 @@ export default function RaceStudio() {
             ))}
           </div>
         </section>
+
+        <ProgressPanel roster={roster} loadTimes={loadTimes} onRace={(s, m) => {
+            if (racePastSelf(s, m)) document.getElementById("heat")?.scrollIntoView({ behavior: "smooth" });
+          }} lane={cutLane} onCut={addNextCut} />
 
         <div className="mt-6 grid gap-4 lg:grid-cols-[1.2fr_0.8fr]">
           <section id="ghosts" className="rounded-2xl border border-slate-200 bg-white p-4 shadow">
@@ -1135,7 +1236,7 @@ export default function RaceStudio() {
                 </span>
                 <span className="min-w-0">
                   <span className="block truncate font-semibold">
-                    {item.firstName ? raceLabel(item.firstName, item.lastName, { revealFullName: reveal }) : "Empty"}
+                    {item.label ?? (item.firstName ? raceLabel(item.firstName, item.lastName, { revealFullName: reveal }) : "Empty")}
                   </span>
                   <span className="font-mono text-xs text-slate-500">
                     {item.timeInSeconds ? formatTime(item.timeInSeconds) : "No time"}
@@ -1172,11 +1273,11 @@ export default function RaceStudio() {
             )}
             <label className="text-sm font-semibold">
               First name
-              <input value={lane.firstName} onChange={(event) => updateLane(selected, { firstName: event.target.value, swimmerId: null })} className="mt-1 w-full rounded-lg border px-3 py-2 font-normal" />
+              <input value={lane.firstName} onChange={(event) => updateLane(selected, { firstName: event.target.value, swimmerId: null, label: undefined })} className="mt-1 w-full rounded-lg border px-3 py-2 font-normal" />
             </label>
             <label className="text-sm font-semibold">
               Last name
-              <input value={lane.lastName} onChange={(event) => updateLane(selected, { lastName: event.target.value, swimmerId: null })} className="mt-1 w-full rounded-lg border px-3 py-2 font-normal" />
+              <input value={lane.lastName} onChange={(event) => updateLane(selected, { lastName: event.target.value, swimmerId: null, label: undefined })} className="mt-1 w-full rounded-lg border px-3 py-2 font-normal" />
             </label>
             <label className="text-sm font-semibold">
               Event

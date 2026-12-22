@@ -22,6 +22,8 @@ export interface ProjectedSwimmer {
   stroke: Stroke;
   progress: Progress;
   ghost: boolean;
+  /** Lane whose looks this swimmer has; the same for every lane of one swimmer. */
+  look?: number;
   /** Final time in seconds, used for pace and finish effects. */
   finalTime: number;
 }
@@ -48,7 +50,7 @@ export function raceEntries(model: RaceModel): RankedSwimmer[] {
     ranked.push({
       laneIndex: index,
       lane: index + 1,
-      name: raceLabel(lane.firstName || lane.query, lane.lastName, {
+      name: lane.label ?? raceLabel(lane.firstName || lane.query, lane.lastName, {
         revealFullName: model.revealFullNames,
       }),
       color: lane.color,
@@ -67,6 +69,8 @@ export function raceEntries(model: RaceModel): RankedSwimmer[] {
 export function projectRace(model: RaceModel, elapsed: number): Projection {
   const ranked = raceEntries(model);
   const swimmers: ProjectedSwimmer[] = [];
+  // Labelled lanes are all one person, so they all look like the first of them.
+  const same = ranked.find((r) => model.lanes[r.laneIndex]?.label)?.laneIndex;
 
   ranked.forEach(({ laneIndex: index, name, clock, color, stroke }) => {
     swimmers.push({
@@ -76,6 +80,7 @@ export function projectRace(model: RaceModel, elapsed: number): Projection {
       stroke,
       progress: progressAt(clock, elapsed, stroke),
       ghost: false,
+      look: model.lanes[index]?.label ? same : index,
       finalTime: clock.timeInSeconds,
     });
   });

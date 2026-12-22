@@ -1,4 +1,5 @@
 import { poolLengthFor } from "./events";
+import { isLaneLabel } from "./progression";
 import { shareLabel } from "./privacy";
 import { parseSplitField } from "./timing";
 import type {
@@ -23,6 +24,8 @@ export interface ShareLane {
   meet: string;
   date: string;
   minor: boolean;
+  /** A date or "Current PB", when one swimmer fills several lanes. */
+  label?: string;
 }
 
 export interface ShareGhost {
@@ -92,6 +95,7 @@ export function shareFromModel(model: RaceModel): ShareSetup {
       meet: lane.meetName,
       date: lane.date,
       minor: lane.isMinor !== false,
+      ...(isLaneLabel(lane.label) ? { label: lane.label } : {}),
     });
   });
   return sanitizeShare({
@@ -161,6 +165,7 @@ export function sanitizeShare(input: unknown): ShareSetup | { error: string } {
       meet: typeof raw.meet === "string" ? raw.meet.slice(0, 80) : "",
       date: typeof raw.date === "string" ? raw.date.slice(0, 32) : "",
       minor,
+      ...(isLaneLabel(raw.label) ? { label: raw.label } : {}),
     });
   }
 
@@ -262,6 +267,7 @@ export function applyShareToLane(base: LaneEntry, shared: ShareLane): LaneEntry 
     date: shared.date,
     swimmerId: null,
     history: [],
+    label: shared.label,
   };
 }
 
