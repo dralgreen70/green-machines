@@ -841,7 +841,8 @@ export class RaceStage {
       r.setScissor(0, 0, width, height);
       r.setScissorTest(true);
       r.render(this.scene, cam);
-      this.smoother.apply(r, width, height);
+      // Underwater is soft already, and has no refraction pass to save on.
+      if (!underwater) this.smoother.apply(r, width, height);
       r.setScissorTest(false);
     }
     r.shadowMap.autoUpdate = true;
