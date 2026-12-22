@@ -1,0 +1,199 @@
+import type { Broadcast } from "../render/broadcast";
+import { poseFor } from "../render/pose";
+import { projectRace, type ProjectedSwimmer } from "../project";
+import type { RaceModel } from "../types";
+import { clamp, mix, smooth, type V3 } from "./motion";
+import { LANES, LANE_W, POOL_W, laneCenter } from "./layout";
+
+/** A camera placement in pool space (metres, y up, 0 at the water). */
+export interface Shot {
+  position: V3;
+  target: V3;
+  /** Vertical field of view in degrees. */
+  fov: number;
+  up?: V3;
+  /** Lift the picture by this share of half the frame, to clear graphics. */
+  lift?: number;
+}
+
+export type StudioView = "tv" | "chase" | "underwater" | "overhead";
+
+export const STUDIO_VIEWS: Array<{ id: StudioView; label: string }> = [
+  { id: "tv", label: "TV" },
+  { id: "chase", label: "Chase" },
+  { id: "underwater", label: "Underwater" },
+  { id: "overhead", label: "Overhead" },
+];
+
+/** Extra turn and tilt from dragging, in radians. */
+export interface Orbit {
+  yaw: number;
+  tilt: number;
+  /** 1 is the normal distance. */
+  zoom: number;
+}
+
+export const NO_ORBIT: Orbit = { yaw: 0, tilt: 0, zoom: 1 };
+
+export function mixShots(a: Shot, b: Shot, t: number): Shot {
+  const k = smooth(t);
+  const v = (p: V3, q: V3): V3 => [mix(p[0], q[0], k), mix(p[1], q[1], k), mix(p[2], q[2], k)];
+  return {
+    position: v(a.position, b.position),
+    target: v(a.target, b.target),
+    fov: mix(a.fov, b.fov, k),
+    lift: mix(a.lift ?? 0, b.lift ?? 0, k),
+  };
+}
+
+function around(target: V3, distance: number, yaw: number, tilt: number): V3 {
+  return [
+    target[0] + distance * Math.cos(tilt) * Math.cos(yaw),
+    target[1] + distance * Math.sin(tilt),
+    target[2] + distance * Math.cos(tilt) * Math.sin(yaw),
+  ];
+}
+
+export function usedLanes(model: RaceModel, swimmers: ProjectedSwimmer[]): { lo: number; hi: number } {
+  const lanes = swimmers.map((s) => s.laneIndex);
+  if (!lanes.length) return { lo: 3, hi: 5 };
+  return { lo: clamp(Math.min(...lanes), 0, LANES - 1), hi: clamp(Math.max(...lanes), 0, LANES - 1) };
+}
+
+/** Center of the race along the pool, eased over the last second of swimming. */
+export function raceCenter(model: RaceModel, raceTime: number, L: number): number {
+  const N = 8;
+  let sum = 0;
+  for (let i = 0; i < N; i += 1) {
+    const p = projectRace(model, Math.max(0, raceTime - i * 0.17));
+    const live = p.swimmers.filter((s) => !s.ghost);
+    const pool = live.length ? live : p.swimmers;
+    if (!pool.length) return L / 2;
+    const xs = pool.map((s) => poseFor(s.progress, L).worldX);
+    const leader = p.standings[0];
+    const lead = leader ? poseFor(leader.progress, L).worldX : xs[0]!;
+    const middle = (Math.min(...xs) + Math.max(...xs)) / 2;
+    // A spread-out field: stay closer to the leader.
+    sum += mix(middle, lead, clamp((Math.max(...xs) - Math.min(...xs) - 5) / 8));
+  }
+  return sum / N;
+}
+
+export function studioShot(
+  view: StudioView, model: RaceModel, swimmers: ProjectedSwimmer[], raceTime: number,
+  L: number, aspect: number, focusLane: number, orbit: Orbit = NO_ORBIT
+): Shot {
+  const { lo, hi } = usedLanes(model, swimmers);
+  const middle = (laneCenter(lo) + laneCenter(hi)) / 2;
+  const across = (hi - lo + 1) * LANE_W;
+  const cx = raceCenter(model, raceTime, L);
+  const place = (target: V3, distance: number, yaw: number, tilt: number, fov: number, minTilt = 0.06): Shot => ({
+    target,
+    fov,
+    position: around(target, distance * orbit.zoom, yaw + orbit.yaw, clamp(tilt + orbit.tilt, minTilt, 1.5)),
+  });
+  switch (view) {
+    case "overhead": {
+      const fov = 34;
+      const half = Math.tan((fov * Math.PI) / 360);
+      const height = Math.max((L + 4.5) / 2 / (half * aspect), Math.min(POOL_W + 1.5, across + 5) / 2 / half);
+      const target: V3 = [L / 2, 0, clamp(middle, (across + 5) / 2 - 1, POOL_W + 1 - (across + 5) / 2)];
+      return { target, fov, position: around(target, height * orbit.zoom, Math.PI / 2 + orbit.yaw, clamp(1.5 + orbit.tilt, 0.1, 1.5)) };
+    }
+    case "chase": {
+      const x = clamp(cx, -0.5, L - 1);
+      return place([x + 0.8, 0, middle], 6.5 + across * 0.72, Math.PI + 0.3, 0.44, 40);
+    }
+    case "underwater": {
+      const focus = swimmers.find((s) => s.laneIndex === focusLane) ?? swimmers[0];
+      const x = focus ? poseFor(focus.progress, L).worldX : L / 2;
+      const heading = focus && focus.progress.direction === "left" ? -1 : 1;
+      const lane = focus ? focus.laneIndex : 4;
+      const z = laneCenter(lane);
+      const side = lane >= LANES - 2 ? -1 : 1;
+      const eased = clamp(mix(x, cx, 0.25) - heading * 0.8, 1.2, L - 1.2);
+      const yaw = side * (Math.PI / 2) + orbit.yaw;
+      const distance = 2.05 * clamp(orbit.zoom, 0.6, 1.4);
+      const y = clamp(-1.05 - orbit.tilt * 1.6, -1.95, -0.35);
+      return {
+        target: [eased, -0.42, z],
+        fov: 68,
+        position: [
+          clamp(eased + distance * Math.cos(yaw), 0.3, L - 0.3),
+          y,
+          clamp(z + distance * Math.sin(yaw), 0.1, POOL_W - 0.1),
+        ],
+      };
+    }
+    default: {
+      const x = clamp(cx, L > 30 ? 6 : 5.5, L - (L > 30 ? 6 : 5.5));
+      return place([x, 0, middle + 0.3], 8.6 + across * 0.44, Math.PI / 2 + 0.12, 0.40, 34);
+    }
+  }
+}
+
+/** The directed camera for the vertical video: blocks, start, chase, finish, results. */
+export function broadcastShot(b: Broadcast, raceTime: number, videoTime: number): Shot {
+  const L = b.poolLength;
+  const { timeline } = b;
+  const lanes = [
+    ...b.entries.map((e) => e.laneIndex),
+    ...b.model.ghosts.filter((g) => g.mode !== "cut" && g.laneIndex != null).map((g) => g.laneIndex as number),
+  ];
+  const lo = lanes.length ? Math.min(...lanes) : 3;
+  const hi = lanes.length ? Math.max(...lanes) : 5;
+  const middle = (laneCenter(lo) + laneCenter(hi)) / 2;
+  const across = (hi - lo) * LANE_W + (hi === lo ? 3.6 : 2.7);
+  const fov = 44;
+  const fit = across / 2 / (Math.tan((fov * Math.PI) / 360) * (9 / 16));
+  const lengths = Math.max(1, ...b.entries.map((e) => e.clock.lengths));
+  const finishX = lengths % 2 === 1 ? L : 0;
+
+  if (videoTime < timeline.intro - 1.15) {
+    // Faces on the blocks, drifting past.
+    const u = videoTime / Math.max(0.1, timeline.intro - 1.15);
+    const target: V3 = [-0.4, 1.45, middle];
+    return { target, fov, position: around(target, Math.max(10, fit * 0.92), mix(0.5, 0.24, u), 0.1), lift: 0.4 };
+  }
+  const cx = raceCenter(b.model, raceTime, L);
+  const chase: Shot = {
+    target: [clamp(cx, 0.6, L - 1.2) + 0.5, 0, middle],
+    fov,
+    position: [0, 0, 0],
+    lift: 0.12,
+  };
+  // Drift slowly around the race so the picture never feels locked off.
+  const drift = Math.PI + 0.24 + 0.16 * Math.sin(raceTime * 0.13 + 0.6);
+  chase.position = around(chase.target, Math.max(7.4, fit), drift, clamp(0.5 + fit * 0.012, 0.5, 0.95));
+
+  const wideRace = clamp((fit - 7.5) / 9);
+  const low: V3 = [mix(0.45, 1.7, wideRace), mix(0.5, 0.2, wideRace), middle];
+  const start: Shot = { target: low, fov, position: around(low, Math.max(6, fit * 0.96), Math.PI + 0.62, 0.42), lift: 0.02 };
+  const since = videoTime - timeline.intro;
+  let shot = since < 0 ? start : mixShots(start, chase, (since - 0.9) / 2.2);
+
+  const first = b.finishes[0]?.time;
+  if (first != null && since > 0) {
+    const wall: V3 = finishX === 0 ? [1.1, 0, middle] : [L - 1.1, 0, middle];
+    // From the water side, so the blocks never hide the touch. Finishing at the
+    // blocks means crossing to the other side of the race, so cut there.
+    const yaw = finishX === 0 ? mix(0.62, 0.26, wideRace) : Math.PI + mix(0.5, 0.26, wideRace);
+    const close: Shot = { target: wall, fov, position: around(wall, Math.max(6.4, fit * 1.06), yaw, 0.4), lift: 0.1 };
+    const into = raceTime - (first - 1.75);
+    if (finishX === 0) shot = into > 0 ? close : shot;
+    else shot = mixShots(shot, close, (into + 0.8) / 2.2);
+    const after = videoTime - timeline.raceEndsAt;
+    if (after > 0) {
+      const rows = Math.min(6, b.finishes.length);
+      const near: V3 = [finishX === 0 ? 0.5 : L - 0.5, 0.1, middle];
+      const orbit: Shot = {
+        target: near,
+        fov,
+        position: around(near, Math.max(4.6, fit * mix(0.9, 1.04, wideRace)), yaw - mix(0.09, 0.05, wideRace) * after, 0.27),
+        lift: clamp(0.18 + rows * 0.08, 0, 0.62),
+      };
+      shot = mixShots(shot, orbit, after / 1.6);
+    }
+  }
+  return shot;
+}

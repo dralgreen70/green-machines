@@ -22,7 +22,7 @@ import {
   type Broadcast,
 } from "./broadcast";
 import { hash01 } from "./pose";
-import { roundRect } from "./scene";
+import { roundRect } from "./shapes";
 
 /**
  * A meet highlight reel: a title card, each chosen swim racing the swimmer's
@@ -97,7 +97,7 @@ export function prepareReel(
 export function drawReelFrame(
   ctx: CanvasRenderingContext2D,
   reel: Reel,
-  opts: { width: number; height: number; videoTime: number }
+  opts: { width: number; height: number; videoTime: number; live?: boolean }
 ): void {
   const t = Math.max(0, Math.min(reel.total, opts.videoTime));
   let edgeStart = 0;
@@ -106,7 +106,7 @@ export function drawReelFrame(
     drawCard(ctx, opts, (c) => drawTitle(c, reel, t));
   } else if (t < reel.summaryStart) {
     const seg = reel.segments.find((s) => t >= s.start && t < s.end) ?? reel.segments[reel.segments.length - 1]!;
-    drawBroadcastFrame(ctx, seg.broadcast, { width: opts.width, height: opts.height, videoTime: t - seg.start });
+    drawBroadcastFrame(ctx, seg.broadcast, { width: opts.width, height: opts.height, videoTime: t - seg.start, live: opts.live });
     edgeStart = seg.start;
     edgeEnd = seg.end;
   } else {

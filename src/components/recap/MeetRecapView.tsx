@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatTime } from "@/lib/utils";
 import { renderSoundtrack } from "@/lib/race/render/audio";
 import { drawBroadcastFrame, prepareBroadcast } from "@/lib/race/render/broadcast";
+import { load3D } from "@/lib/race/render3d";
 import { drawReelFrame, prepareReel, renderReelSoundtrack, swimBadge } from "@/lib/race/render/reel";
 import { exportHighlightReel, exportRecapSwim } from "@/lib/race/exportVideo";
 import {
@@ -80,12 +81,22 @@ function ClipPlayer({ clip }: { clip: Clip }) {
 
   useEffect(() => stopAudio, [stopAudio]);
 
+  // The 3D scene loads after the page; redraw the still frame when it's in.
+  const [stageReady, setStageReady] = useState(false);
+  useEffect(() => {
+    let gone = false;
+    void load3D().then(() => {
+      if (!gone) setStageReady(true);
+    });
+    return () => void (gone = true);
+  }, []);
+
   // Draw whenever the time changes.
   useEffect(() => {
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext("2d");
     if (canvas && ctx) clip.draw(ctx, canvas.width, canvas.height, time);
-  }, [clip, time]);
+  }, [clip, time, stageReady]);
 
   // Advance while playing.
   useEffect(() => {
@@ -239,7 +250,7 @@ export default function MeetRecapView({
       title: "Highlight reel",
       total: reel.total,
       posterTime: 2.4,
-      draw: (ctx, width, height, videoTime) => drawReelFrame(ctx, reel, { width, height, videoTime }),
+      draw: (ctx, width, height, videoTime) => drawReelFrame(ctx, reel, { width, height, videoTime, live: true }),
       soundtrack: () => renderReelSoundtrack(reel),
     };
   }, [swimmer, meet, reelPicks]);
@@ -252,7 +263,7 @@ export default function MeetRecapView({
         title: eventInfo(swim.time).title,
         total: b.timeline.total,
         posterTime: b.timeline.raceEndsAt + 2.4,
-        draw: (ctx, width, height, videoTime) => drawBroadcastFrame(ctx, b, { width, height, videoTime }),
+        draw: (ctx, width, height, videoTime) => drawBroadcastFrame(ctx, b, { width, height, videoTime, live: true }),
         soundtrack: () => renderSoundtrack(b),
       };
     },

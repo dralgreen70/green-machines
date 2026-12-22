@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { drawBroadcastFrame, prepareBroadcast } from "@/lib/race/render/broadcast";
+import { load3D } from "@/lib/race/render3d";
 import { demoRaceModel } from "@/lib/home/demo";
 
 /**
@@ -39,9 +40,14 @@ export default function HeroReel() {
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext("2d");
     if (!canvas || !ctx) return;
-    const draw = () => drawBroadcastFrame(ctx, broadcast, { width: canvas.width, height: canvas.height, videoTime: timeRef.current });
+    const draw = () => drawBroadcastFrame(ctx, broadcast, { width: canvas.width, height: canvas.height, videoTime: timeRef.current, live: true });
     draw();
-    if (paused || !visible) return;
+    // A paused hero still needs one good frame once the 3D scene arrives.
+    let gone = false;
+    void load3D().then(() => {
+      if (!gone) draw();
+    });
+    if (paused || !visible) return () => void (gone = true);
     let frame = 0;
     let last = performance.now();
     const tick = (now: number) => {
@@ -51,7 +57,10 @@ export default function HeroReel() {
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
+    return () => {
+      gone = true;
+      cancelAnimationFrame(frame);
+    };
   }, [broadcast, paused, visible]);
 
   return (

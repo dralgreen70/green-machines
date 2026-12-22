@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PoolCanvas, type LiveRace } from "@/components/race/PoolCanvas";
 import { SAMPLE_CSV, SAMPLE_MEET, createDemoHeat } from "@/lib/race/demo";
 import { drawBroadcastFrame, prepareBroadcast } from "@/lib/race/render/broadcast";
+import { load3D } from "@/lib/race/render3d";
 import {
   eventTitle,
   lengthsFor,
@@ -89,6 +90,14 @@ function downloadBlob(blob: Blob, filename: string) {
 function VerticalPreview({ model, elapsed }: { model: RaceModel; elapsed: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const broadcast = useMemo(() => prepareBroadcast(model, 1), [model]);
+  const [stageReady, setStageReady] = useState(false);
+  useEffect(() => {
+    let gone = false;
+    void load3D().then(() => {
+      if (!gone) setStageReady(true);
+    });
+    return () => void (gone = true);
+  }, []);
   useEffect(() => {
     const canvas = ref.current;
     const ctx = canvas?.getContext("2d");
@@ -101,8 +110,8 @@ function VerticalPreview({ model, elapsed }: { model: RaceModel; elapsed: number
         : elapsed >= duration
           ? timeline.raceEndsAt + 2.4
           : timeline.videoTimeAt(elapsed);
-    drawBroadcastFrame(ctx, broadcast, { width: canvas.width, height: canvas.height, videoTime });
-  }, [broadcast, elapsed]);
+    drawBroadcastFrame(ctx, broadcast, { width: canvas.width, height: canvas.height, videoTime, live: true });
+  }, [broadcast, elapsed, stageReady]);
   return (
     <canvas
       ref={ref}
@@ -667,7 +676,7 @@ export default function RaceStudio() {
               <div className="font-mono text-3xl tabular-nums">{formatTime(elapsed)}</div>
             </div>
           </div>
-          <PoolCanvas liveRef={liveRef} onFrame={onFrame} />
+          <PoolCanvas liveRef={liveRef} onFrame={onFrame} focusLane={selected} />
           <div className={`grid gap-px bg-slate-800 sm:grid-cols-2 ${projection.standings.length > 3 ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}>
             {projection.standings.length === 0 ? (
               <div className="bg-slate-900 px-4 py-3 text-sm text-slate-400 sm:col-span-2 lg:col-span-4">

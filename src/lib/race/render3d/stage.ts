@@ -1,0 +1,658 @@
+import * as THREE from "three";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import type { CutLine } from "../project";
+import type { SceneInput } from "../render/scene";
+import type { Course } from "../types";
+import type { Shot } from "./cameras";
+import { swimmerEffects, type EffectSink } from "./effects";
+import { EDGE, POOL_W, laneCenter } from "./layout";
+import { bodyPose, HEAD_X } from "./motion";
+import { NOISE } from "./shaders";
+import { SwimmerRig } from "./swimmerRig";
+import { buildVenue } from "./venue";
+
+const PAD = 1;
+
+const SPRITE_VERTEX_HEAD = /* glsl */ `
+attribute vec4 iPlace; // x, y, z, size
+attribute vec2 iLook;  // strength, stretch
+attribute vec3 iMove;  // velocity
+varying vec2 vUv; varying float vAlpha; varying vec3 vAt;
+`;
+
+/** A pool of quads refilled every frame. */
+class Sprites {
+  readonly mesh: THREE.Mesh;
+  private place: THREE.InstancedBufferAttribute;
+  private look: THREE.InstancedBufferAttribute;
+  private move: THREE.InstancedBufferAttribute;
+  private geometry = new THREE.InstancedBufferGeometry();
+  count = 0;
+
+  constructor(readonly max: number, material: THREE.Material) {
+    const quad = new THREE.PlaneGeometry(1, 1);
+    this.geometry.index = quad.index;
+    this.geometry.setAttribute("position", quad.getAttribute("position"));
+    this.geometry.setAttribute("uv", quad.getAttribute("uv"));
+    this.place = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4).setUsage(THREE.DynamicDrawUsage);
+    this.look = new THREE.InstancedBufferAttribute(new Float32Array(max * 2), 2).setUsage(THREE.DynamicDrawUsage);
+    this.geometry.setAttribute("iPlace", this.place);
+    this.geometry.setAttribute("iLook", this.look);
+    this.move = new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3).setUsage(THREE.DynamicDrawUsage);
+    this.geometry.setAttribute("iMove", this.move);
+    this.mesh = new THREE.Mesh(this.geometry, material);
+    this.mesh.frustumCulled = false;
+  }
+
+  add(x: number, y: number, z: number, size: number, alpha: number, stretch = 1, vx = 0, vy = 0, vz = 0): void {
+    if (this.count >= this.max || alpha <= 0.012) return;
+    this.place.setXYZW(this.count, x, y, z, size);
+    this.look.setXY(this.count, alpha, stretch);
+    this.move.setXYZ(this.count, vx, vy, vz);
+    this.count += 1;
+  }
+
+  flush(): void {
+    this.geometry.instanceCount = this.count;
+    this.place.clearUpdateRanges();
+    this.look.clearUpdateRanges();
+    this.move.clearUpdateRanges();
+    this.move.addUpdateRange(0, this.count * 3);
+    this.move.needsUpdate = true;
+    this.place.addUpdateRange(0, this.count * 4);
+    this.look.addUpdateRange(0, this.count * 2);
+    this.place.needsUpdate = true;
+    this.look.needsUpdate = true;
+  }
+}
+
+/** Most swimmers and splashes that can push the water at once. */
+const MOVERS = 14;
+
+/** Height of the surface: hall chop, each swimmer's bow wave and wake, splash rings. */
+const WAVE_FRAGMENT = /* glsl */ `
+varying vec2 vUv;
+uniform vec3 uSpan; uniform float uTime; uniform vec2 uCount;
+uniform vec4 uSwim[${MOVERS}]; uniform vec4 uRing[${MOVERS}];
+void main(){
+  vec2 p = vUv * uSpan.yz - uSpan.x;
+  float t = uTime;
+  float h = 0.0075 * sin(dot(p, vec2(0.9, 0.5)) * 1.9 + t * 1.6)
+    + 0.006 * sin(dot(p, vec2(-0.6, 1.0)) * 2.7 + t * 2.1)
+    + 0.0045 * sin(dot(p, vec2(0.3, -1.2)) * 4.3 - t * 2.9)
+    + 0.003 * sin(dot(p, vec2(1.4, 0.7)) * 6.1 + t * 3.7);
+  for (int i = 0; i < ${MOVERS}; i++) {
+    if (float(i) >= uCount.x) break;
+    vec4 s = uSwim[i];
+    vec2 q = vec2((p.x - s.x) * s.z, p.y - s.y);
+    if (q.x > 1.5 || q.x < -9.0 || abs(q.y) > 3.2) continue;
+    float a = 0.050 * exp(-(q.x - 0.14) * (q.x - 0.14) * 16.0 - q.y * q.y * 8.0);
+    a -= 0.052 * exp(-(q.x + 0.42) * (q.x + 0.42) * 7.0 - q.y * q.y * 14.0);
+    a += 0.034 * exp(-(q.x + 1.55) * (q.x + 1.55) * 3.5 - q.y * q.y * 9.0);
+    float d = max(0.0, 0.1 - q.x);
+    float arm = abs(q.y) - 0.16 - d * 0.34;
+    a += 0.034 * exp(-arm * arm * 26.0 / (1.0 + d * 0.8)) * cos(arm * 15.0) * exp(-d * 0.30) * (1.0 - exp(-d * 2.2));
+    a += 0.016 * cos(d * 4.4) * exp(-q.y * q.y * 2.2 - d * 0.34) * smoothstep(1.2, 2.2, d);
+    h += a * s.w;
+  }
+  for (int i = 0; i < ${MOVERS}; i++) {
+    if (float(i) >= uCount.y) break;
+    vec4 s = uRing[i];
+    float d = length(p - s.xy) - s.z * 1.25;
+    h += s.w * 0.075 * cos(d * 11.0) * exp(-d * d * 9.0) * exp(-s.z * 0.95) * smoothstep(0.0, 0.12, s.z);
+  }
+  gl_FragColor = vec4(h, 0.0, 0.0, 1.0);
+}`;
+
+const WATER_FRAGMENT = /* glsl */ `
+uniform sampler2D uScene, uFoam, uWave;
+uniform vec2 uUvScale, uResolution;
+uniform vec4 uPool; // pad, length + 2 pad, width + 2 pad, texel
+uniform float uTime, uGlow;
+varying vec3 vWorld;
+${NOISE}
+vec2 slope(vec2 p){
+  vec2 s = vec2(0.0);
+  float t = uTime;
+  s += vec2(0.8, 0.6) * cos(dot(p, vec2(0.8, 0.6)) * 2.1 + t * 1.5) * 0.030;
+  s += vec2(-0.55, 0.83) * cos(dot(p, vec2(-0.55, 0.83)) * 3.4 + t * 2.0) * 0.028;
+  s += vec2(0.2, -0.98) * cos(dot(p, vec2(0.2, -0.98)) * 5.9 - t * 2.6) * 0.024;
+  s += vec2(0.97, -0.24) * cos(dot(p, vec2(0.97, -0.24)) * 9.3 + t * 3.3) * 0.018;
+  vec2 q = p * 3.1 + vec2(t * 0.35, -t * 0.28);
+  float n = fbm(q);
+  s += vec2(fbm(q + vec2(0.12, 0.0)) - n, fbm(q + vec2(0.0, 0.12)) - n) * 0.30;
+  return s;
+}
+vec3 hall(vec3 p, vec3 d){
+  vec3 base = mix(vec3(0.03, 0.085, 0.115), vec3(0.08, 0.13, 0.17), smoothstep(0.0, 0.9, d.y));
+  if (d.y < 0.02) return base;
+  vec2 c = (p + d * ((13.4 - p.y) / d.y)).xz;
+  float fx = abs(mod(c.x + 6.0 + 2.5, 5.0) - 2.5);
+  float fz = abs(mod(c.y + 4.0 + 3.5, 7.0) - 3.5);
+  float on = smoothstep(0.9, 0.05, fx) * smoothstep(3.0, 1.7, fz) * step(-8.5, c.x) * step(c.x, uPool.y + 9.0) * step(-7.0, c.y) * step(c.y, 36.0);
+  vec3 light = vec3(1.35, 1.5, 1.65) * on * smoothstep(0.02, 0.15, d.y);
+  // Daylight from the tall windows on the long and end walls.
+  vec3 inv = 1.0 / max(abs(d), vec3(1e-4));
+  float tz = (d.z < 0.0 ? p.z + 15.0 : 41.0 - p.z) * inv.z;
+  float tx = (d.x < 0.0 ? p.x + 15.0 : uPool.y + 13.0 - p.x) * inv.x;
+  float hit = min(tz, tx);
+  vec3 q = p + d * hit;
+  float along = tz < tx ? q.x : q.z;
+  float pane = smoothstep(-0.3, 1.0, 3.0 - abs(mod(along, 7.0) - 3.5)) * smoothstep(5.0, 7.4, q.y) * smoothstep(12.2, 9.8, q.y);
+  return base + light + vec3(0.46, 0.60, 0.72) * pane;
+}
+float waveAt(vec2 p){ return texture2D(uWave, (p + uPool.x) / uPool.yz).r; }
+vec2 hash2(vec2 p){ return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453); }
+/** Distance to the walls between bubbles: 0 on a wall. */
+float lace(vec2 p){
+  vec2 i = floor(p), f = fract(p);
+  float a = 8.0, b = 8.0;
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+    vec2 g = vec2(float(x), float(y));
+    vec2 o = hash2(i + g);
+    float d = length(g + 0.5 + 0.42 * sin(uTime * 0.9 + 6.283 * o) - f);
+    if (d < a) { b = a; a = d; } else if (d < b) b = d;
+  }
+  return b - a;
+}
+float foamAt(vec2 p){ return texture2D(uFoam, (p + uPool.x) / uPool.yz).r; }
+void main(){
+  vec2 p = vWorld.xz;
+  vec3 view = cameraPosition - vWorld;
+  float dist = length(view);
+  view /= dist;
+  float e = 0.05;
+  float f = foamAt(p);
+  vec2 churn = vec2(foamAt(p + vec2(e, 0.0)) - foamAt(p - vec2(e, 0.0)), foamAt(p + vec2(0.0, e)) - foamAt(p - vec2(0.0, e)));
+  float w = 0.05;
+  vec2 swell = vec2(waveAt(p + vec2(w, 0.0)) - waveAt(p - vec2(w, 0.0)), waveAt(p + vec2(0.0, w)) - waveAt(p - vec2(0.0, w))) / (2.0 * w);
+  vec2 s = slope(p) * (0.8 + 1.8 * f) + swell * 1.15 + churn * 0.22;
+  s *= 1.0 / (1.0 + dist * 0.012);
+  vec3 n = normalize(vec3(-s.x, 1.0, -s.y));
+  vec3 col;
+  bool below = cameraPosition.y < 0.0;
+  if (below) {
+    vec3 dn = -n;
+    float c = max(0.0, dot(view, dn));
+    // Straight up is a bright window to the hall; shallower angles mirror the pool.
+    float window = smoothstep(0.60, 0.74, c);
+    vec3 mirror = vec3(0.0, 0.15, 0.32) + vec3(0.05, 0.24, 0.30) * smoothstep(-0.08, 0.22, s.x + s.y);
+    col = mix(mirror, vec3(0.45, 0.85, 1.0) + 0.5 * hall(vWorld, refract(-view, dn, 1.33)), window);
+    float body = smoothstep(0.12, 0.7, f * (0.65 + 0.7 * fbm(p * 7.0)));
+    col = mix(col, vec3(0.80, 0.95, 1.0), body * 0.85);
+    col = mix(vec3(0.0, 0.13, 0.30), col, exp(-dist * 0.12));
+  } else {
+    vec2 uv = gl_FragCoord.xy / uResolution;
+    vec2 off = s * vec2(0.30) * clamp(2.2 / dist, 0.02, 0.35);
+    vec2 at = clamp(uv + off, 0.002, 0.998) * uUvScale;
+    col = texture2D(uScene, at).rgb;
+    float c = max(0.0, dot(view, n));
+    float fresnel = 0.02 + 0.98 * pow(1.0 - c, 5.0);
+    col = mix(col, hall(vWorld, reflect(-view, n)), clamp(fresnel * 1.15, 0.0, 0.9));
+    // Aerated water glows pale green-blue under the foam.
+    col = mix(col, vec3(0.24, 0.58, 0.66), smoothstep(0.0, 0.6, f) * 0.5);
+    if (f > 0.012) {
+      // Fresh foam is a solid mass; as it thins it opens into lace.
+      vec2 warp = p + 0.11 * vec2(fbm(p * 5.0), fbm(p * 5.0 + 7.0));
+      float web = 1.0 - smoothstep(0.02, 0.26, lace(warp * 8.0));
+      float fine = 1.0 - smoothstep(0.02, 0.34, lace(warp * 21.0 + 4.0));
+      float grain = fbm(p * 16.0);
+      float solid = smoothstep(0.34, 0.80, f + (grain - 0.5) * 0.75);
+      float veil = clamp(web * 0.85 + fine * 0.5 * smoothstep(0.1, 0.4, f), 0.0, 1.0) * smoothstep(0.07, 0.42, f + (grain - 0.5) * 0.3);
+      float body = clamp(max(solid, veil * 0.8), 0.0, 1.0);
+      float lit = 0.74 + 0.42 * clamp(0.5 + (churn.x * 0.4 + churn.y) * 1.3, 0.0, 1.0);
+      vec3 white = mix(vec3(0.56, 0.74, 0.81), vec3(0.93, 0.97, 0.99), smoothstep(0.2, 0.75, grain * 0.6 + f * 0.6)) * lit;
+      col = mix(col, white, body * 0.95);
+    }
+  }
+  gl_FragColor = vec4(col, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+
+export interface HeadPoint {
+  /** Screen position in 0..1 of the picture, or null when out of frame. */
+  x: number;
+  y: number;
+  scale: number;
+  visible: boolean;
+}
+
+/** The 3D race: one WebGL canvas that every view and export draws from. */
+export class RaceStage {
+  readonly canvas: HTMLCanvasElement;
+  private renderer: THREE.WebGLRenderer;
+  private scene = new THREE.Scene();
+  private camera = new THREE.PerspectiveCamera(40, 1, 0.1, 160);
+  private uniforms = { uTime: { value: 0 }, uPoolLength: { value: 25 } };
+  private refraction: THREE.WebGLRenderTarget | null = null;
+  private foamTarget: THREE.WebGLRenderTarget | null = null;
+  private foamScene = new THREE.Scene();
+  private flat = new THREE.Camera();
+  private foam: Sprites;
+  private drops: Sprites;
+  private mist: Sprites;
+  private waveScene = new THREE.Scene();
+  private waveUniforms: Record<string, { value: unknown }>;
+  private waveTarget = new THREE.WebGLRenderTarget(640, 640, { type: THREE.HalfFloatType, depthBuffer: false, magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter });
+  private dropUniforms = { uClip: { value: 0 }, uPixel: { value: 0.001 } };
+  private water: THREE.Mesh;
+  private waterUniforms: Record<string, { value: unknown }>;
+  private venues = new Map<string, THREE.Group>();
+  private rigs: { real: SwimmerRig[]; ghost: SwimmerRig[] } = { real: [], ghost: [] };
+  private cuts: THREE.Mesh[] = [];
+  private light: THREE.DirectionalLight;
+  private clip = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0.06);
+  private poolKey = "";
+  lost = false;
+
+  constructor() {
+    this.canvas = document.createElement("canvas");
+    this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, powerPreference: "high-performance" });
+    this.canvas.addEventListener("webglcontextlost", (event) => {
+      event.preventDefault();
+      this.lost = true;
+    });
+    this.canvas.addEventListener("webglcontextrestored", () => {
+      this.lost = false;
+    });
+    const r = this.renderer;
+    r.setPixelRatio(1);
+    r.toneMapping = THREE.ACESFilmicToneMapping;
+    r.toneMappingExposure = 1.02;
+    r.shadowMap.enabled = true;
+    r.shadowMap.type = THREE.PCFSoftShadowMap;
+    r.autoClear = true;
+
+    const pmrem = new THREE.PMREMGenerator(r);
+    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environmentIntensity = 0.3;
+    pmrem.dispose();
+    this.scene.background = new THREE.Color("#050b18");
+    this.scene.add(new THREE.HemisphereLight("#d8f1ff", "#3a7f9c", 0.7));
+    this.light = new THREE.DirectionalLight("#fff6e8", 2.1);
+    this.light.castShadow = true;
+    this.light.shadow.mapSize.set(2048, 2048);
+    this.light.shadow.bias = -0.0006;
+    this.light.shadow.normalBias = 0.02;
+    this.scene.add(this.light, this.light.target);
+
+    this.foam = new Sprites(
+      6000,
+      new THREE.ShaderMaterial({
+        uniforms: { uSpan: { value: new THREE.Vector3(PAD, 27, 27) } },
+        vertexShader: `${SPRITE_VERTEX_HEAD}
+          uniform vec3 uSpan;
+          void main(){
+            vUv = uv; vAlpha = iLook.x; vAt = iPlace.xyz;
+            float a = fract(sin(dot(iPlace.xz, vec2(12.9, 78.2))) * 43758.5) * 0.7 - 0.35;
+            vec2 q = position.xy * vec2(iLook.y, 1.0) * iPlace.w;
+            q = mat2(cos(a), sin(a), -sin(a), cos(a)) * q;
+            vec2 at = (iPlace.xz + q + uSpan.x) / uSpan.yz;
+            gl_Position = vec4(at * 2.0 - 1.0, 0.0, 1.0);
+          }`,
+        fragmentShader: `varying vec2 vUv; varying float vAlpha; varying vec3 vAt;
+          void main(){
+            float d = length(vUv - 0.5) * 2.0;
+            float a = vAlpha * pow(max(0.0, 1.0 - d), 1.35);
+            gl_FragColor = vec4(vec3(a), 1.0);
+          }`,
+        depthTest: false,
+        depthWrite: false,
+        transparent: true,
+        blending: THREE.CustomBlending,
+        blendSrc: THREE.OneFactor,
+        blendDst: THREE.OneMinusSrcColorFactor,
+        toneMapped: false,
+      })
+    );
+    this.foamScene.add(this.foam.mesh);
+
+    this.drops = new Sprites(
+      30000,
+      new THREE.ShaderMaterial({
+        uniforms: this.dropUniforms,
+        vertexShader: `${SPRITE_VERTEX_HEAD}
+          uniform float uPixel;
+          void main(){
+            vUv = uv; vAt = iPlace.xyz;
+            vec4 mv = viewMatrix * vec4(iPlace.xyz, 1.0);
+            float least = -mv.z * uPixel * 1.6;
+            float size = max(iPlace.w, least);
+            vAlpha = iLook.x * min(1.0, pow(iPlace.w / least, 1.3));
+            // Streak along the path, as a camera shutter would see it.
+            vec2 go = (viewMatrix * vec4(iMove, 0.0)).xy;
+            float speed = length(go);
+            vec2 along = speed > 0.05 ? go / speed : vec2(0.0, 1.0);
+            float streak = min(speed * 0.014, size * 5.0);
+            vAlpha *= size / (size + streak * 0.55);
+            mv.xy += along * position.y * (size + streak) + vec2(along.y, -along.x) * position.x * size;
+            gl_Position = projectionMatrix * mv;
+          }`,
+        fragmentShader: `varying vec2 vUv; varying float vAlpha; varying vec3 vAt;
+          uniform float uClip;
+          void main(){
+            if (uClip > 0.5 && vAt.y > 0.0) discard;
+            vec2 q = (vUv - 0.5) * 2.0;
+            float d = length(q);
+            if (d > 1.0) discard;
+            bool bubble = vAt.y < 0.0;
+            float a = bubble ? mix(0.25, 1.0, smoothstep(0.55, 0.9, d)) * smoothstep(1.0, 0.92, d) + smoothstep(0.3, 0.0, length(q - vec2(-0.3, 0.35))) : smoothstep(1.0, 0.35, d);
+            vec3 col = bubble ? vec3(0.62, 0.9, 1.0) : mix(vec3(0.66, 0.80, 0.87), vec3(1.1), smoothstep(-0.7, 0.5, d < 0.6 ? 0.6 - d : -0.3));
+            gl_FragColor = vec4(col, a * vAlpha);
+            #include <tonemapping_fragment>
+            #include <colorspace_fragment>
+          }`,
+        transparent: true,
+        depthWrite: false,
+      })
+    );
+    this.drops.mesh.renderOrder = 5;
+    this.scene.add(this.drops.mesh);
+
+    this.mist = new Sprites(
+      2400,
+      new THREE.ShaderMaterial({
+        uniforms: this.dropUniforms,
+        vertexShader: `${SPRITE_VERTEX_HEAD}
+          varying float vSeed;
+          void main(){
+            vUv = uv; vAt = iPlace.xyz; vAlpha = iLook.x; vSeed = iLook.y;
+            vec4 mv = viewMatrix * vec4(iPlace.xyz, 1.0);
+            mv.xy += position.xy * iPlace.w;
+            gl_Position = projectionMatrix * mv;
+          }`,
+        fragmentShader: `varying vec2 vUv; varying float vAlpha; varying vec3 vAt; varying float vSeed;
+          uniform float uClip;
+          ${NOISE}
+          void main(){
+            if (uClip > 0.5) discard;
+            vec2 q = (vUv - 0.5) * 2.0;
+            float n = fbm(vUv * 5.5 + vSeed * 3.1);
+            float a = smoothstep(1.0, 0.1, length(q)) * smoothstep(0.40, 0.80, n + 0.22 * (1.0 - length(q)));
+            gl_FragColor = vec4(mix(vec3(0.66, 0.80, 0.87), vec3(1.0), smoothstep(0.4, 0.75, n)), a * vAlpha);
+            #include <tonemapping_fragment>
+            #include <colorspace_fragment>
+          }`,
+        transparent: true,
+        depthWrite: false,
+      })
+    );
+    this.mist.mesh.renderOrder = 5;
+    this.scene.add(this.mist.mesh);
+
+    this.waveUniforms = {
+      uTime: this.uniforms.uTime,
+      uSpan: { value: new THREE.Vector3(PAD, 27, 27) },
+      uSwim: { value: Array.from({ length: MOVERS }, () => new THREE.Vector4()) },
+      uRing: { value: Array.from({ length: MOVERS }, () => new THREE.Vector4()) },
+      uCount: { value: new THREE.Vector2() },
+    };
+    const waveQuad = new THREE.Mesh(
+      new THREE.PlaneGeometry(2, 2),
+      new THREE.ShaderMaterial({
+        uniforms: this.waveUniforms,
+        vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
+        fragmentShader: WAVE_FRAGMENT,
+        depthTest: false,
+        depthWrite: false,
+        toneMapped: false,
+      })
+    );
+    waveQuad.frustumCulled = false;
+    this.waveScene.add(waveQuad);
+
+    this.waterUniforms = {
+      uWave: { value: null },
+      uTime: this.uniforms.uTime,
+      uScene: { value: null },
+      uFoam: { value: null },
+      uUvScale: { value: new THREE.Vector2(1, 1) },
+      uResolution: { value: new THREE.Vector2(1, 1) },
+      uPool: { value: new THREE.Vector4() },
+      uGlow: { value: 1 },
+    };
+    const surface = new THREE.PlaneGeometry(1, 1, 220, 220);
+    surface.rotateX(-Math.PI / 2);
+    this.water = new THREE.Mesh(
+      surface,
+      new THREE.ShaderMaterial({
+        uniforms: this.waterUniforms,
+        side: THREE.DoubleSide,
+        vertexShader: `uniform sampler2D uWave; uniform vec4 uPool; varying vec3 vWorld; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); w.y += texture2D(uWave, (w.xz + uPool.x) / uPool.yz).r; vWorld = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+        fragmentShader: WATER_FRAGMENT,
+      })
+    );
+    this.scene.add(this.water);
+  }
+
+  private setPool(L: number, course: Course): void {
+    const key = `${L}-${course}`;
+    if (key === this.poolKey) return;
+    this.poolKey = key;
+    this.uniforms.uPoolLength.value = L;
+    this.venues.forEach((g) => (g.visible = false));
+    let venue = this.venues.get(key);
+    if (!venue) {
+      venue = buildVenue(L, course, this.uniforms);
+      this.venues.set(key, venue);
+      this.scene.add(venue);
+    }
+    venue.visible = true;
+    this.water.scale.set(L, 1, POOL_W + EDGE * 2);
+    this.water.position.set(L / 2, 0, POOL_W / 2);
+    const w = L + PAD * 2;
+    const h = POOL_W + PAD * 2;
+    this.foamTarget?.dispose();
+    this.foamTarget = new THREE.WebGLRenderTarget(Math.round(w * 56), Math.round(h * 56), { depthBuffer: false, magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter });
+    (this.foam.mesh.material as THREE.ShaderMaterial).uniforms.uSpan!.value.set(PAD, w, h);
+    (this.waterUniforms.uPool!.value as THREE.Vector4).set(PAD, w, h, 0);
+    this.waterUniforms.uFoam!.value = this.foamTarget.texture;
+    this.waterUniforms.uWave!.value = this.waveTarget.texture;
+    (this.waveUniforms.uSpan!.value as THREE.Vector3).set(PAD, w, h);
+    this.light.position.set(L / 2 + 5, 18, POOL_W / 2 + 7.2);
+    this.light.target.position.set(L / 2, -1, POOL_W / 2);
+    const cam = this.light.shadow.camera;
+    cam.left = -L / 2 - 2;
+    cam.right = L / 2 + 2;
+    cam.top = POOL_W / 2 + 2;
+    cam.bottom = -POOL_W / 2 - 2;
+    cam.near = 4;
+    cam.far = 34;
+    cam.updateProjectionMatrix();
+  }
+
+  private rig(kind: "real" | "ghost", index: number): SwimmerRig {
+    const list = this.rigs[kind];
+    while (list.length <= index) {
+      const rig = new SwimmerRig(this.uniforms, kind === "ghost");
+      list.push(rig);
+      this.scene.add(rig.root);
+    }
+    return list[index]!;
+  }
+
+  private setCuts(cuts: CutLine[], L: number): void {
+    while (this.cuts.length < cuts.length) {
+      const plane = new THREE.PlaneGeometry(1, POOL_W);
+      plane.rotateX(-Math.PI / 2);
+      const mesh = new THREE.Mesh(
+        plane,
+        new THREE.ShaderMaterial({
+          transparent: true,
+          depthWrite: false,
+          vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+          fragmentShader: `varying vec2 vUv; void main(){
+            float d = abs(vUv.x - 0.5) * 2.0;
+            float core = smoothstep(0.16, 0.10, d);
+            gl_FragColor = vec4(vec3(1.0, 0.78, 0.05) * (0.9 + core), max(core, 0.45 * pow(1.0 - d, 2.0)));
+            #include <tonemapping_fragment>
+            #include <colorspace_fragment>
+          }`,
+        })
+      );
+      mesh.renderOrder = 3;
+      this.cuts.push(mesh);
+      this.scene.add(mesh);
+    }
+    this.cuts.forEach((mesh, i) => {
+      const cut = cuts[i];
+      mesh.visible = cut != null;
+      if (cut) mesh.position.set(cut.fraction * L, 0.04, POOL_W / 2);
+    });
+  }
+
+  /**
+   * Draw one instant into the top-left `width`×`height` pixels of the canvas.
+   * Returns where each swimmer's name tag belongs.
+   */
+  render(input: SceneInput, shot: Shot, width: number, height: number): { tags: HeadPoint[]; cuts: HeadPoint[] } {
+    const r = this.renderer;
+    const L = input.poolLength;
+    this.setPool(L, input.course);
+    if (this.canvas.width < width || this.canvas.height < height)
+      r.setSize(Math.max(this.canvas.width, width), Math.max(this.canvas.height, height), false);
+    const fullW = this.canvas.width;
+    const fullH = this.canvas.height;
+
+    const cam = this.camera;
+    cam.fov = shot.fov;
+    cam.aspect = width / height;
+    cam.position.set(...shot.position);
+    cam.up.set(...(shot.up ?? [0, 1, 0]));
+    cam.lookAt(...shot.target);
+    cam.updateProjectionMatrix();
+    if (shot.lift) {
+      cam.projectionMatrix.elements[9]! -= shot.lift;
+      cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
+    }
+    cam.updateMatrixWorld(true);
+    const underwater = shot.position[1] < 0;
+    // Flags hanging between the camera and the race fade out of the way.
+    for (const flags of this.venues.get(this.poolKey)!.children) {
+      if (flags.name !== "flags") continue;
+      const x = flags.userData.x as number;
+      const between = (shot.position[0] - x) * (shot.target[0] - x) < 0;
+      const show = between ? 1 - Math.min(1, Math.abs(shot.target[0] - x) / 1.2) : 1;
+      flags.visible = show > 0.02;
+      ((flags as THREE.Mesh).material as THREE.Material).opacity = show;
+    }
+
+    // Water keeps moving in slow motion at the race's pace, not the wall clock's.
+    this.uniforms.uTime.value = input.waterTime;
+
+    /* ---- Swimmers and their whitewater ---- */
+    this.foam.count = 0;
+    this.drops.count = 0;
+    this.mist.count = 0;
+    const swim = this.waveUniforms.uSwim!.value as THREE.Vector4[];
+    const rings = this.waveUniforms.uRing!.value as THREE.Vector4[];
+    let movers = 0;
+    let ringCount = 0;
+    const sink: EffectSink = {
+      foam: (x, z, size, alpha, stretch = 1) => this.foam.add(x, 0, z, size, alpha, stretch),
+      drop: (x, y, z, size, alpha, vx, vy, vz) => this.drops.add(x, y, z, size, alpha, 1, vx, vy, vz),
+      mist: (x, y, z, size, alpha, seed) => this.mist.add(x, y, z, size, alpha, seed),
+      ring: (x, z, age, strength) => {
+        if (ringCount < MOVERS) rings[ringCount++]!.set(x, z, age, strength);
+      },
+    };
+    const shared = new Set(input.swimmers.filter((s) => s.ghost).map((s) => s.laneIndex));
+    const realLanes = new Set(input.swimmers.filter((s) => !s.ghost).map((s) => s.laneIndex));
+    let real = 0;
+    let ghost = 0;
+    const tags: HeadPoint[] = [];
+    const point = new THREE.Vector3();
+    const project = (x: number, y: number, z: number): HeadPoint => {
+      point.set(x, y, z).applyMatrix4(cam.matrixWorldInverse);
+      const depth = -point.z;
+      point.applyMatrix4(cam.projectionMatrix);
+      return {
+        x: point.x / 2 + 0.5,
+        y: 0.5 - point.y / 2,
+        scale: 1 / Math.max(0.1, depth * Math.tan((cam.fov * Math.PI) / 360) * 2),
+        visible: depth > 0.3 && Math.abs(point.x) < 1.1 && Math.abs(point.y) < 1.1,
+      };
+    };
+    for (const s of input.swimmers) {
+      const both = shared.has(s.laneIndex) && realLanes.has(s.laneIndex);
+      const z = laneCenter(s.laneIndex) + (both ? (s.ghost ? 0.56 : -0.4) : 0);
+      const pose = bodyPose(s, L, { ready: input.ready, place: input.places?.get(s.laneIndex) });
+      const rig = s.ghost ? this.rig("ghost", ghost++) : this.rig("real", real++);
+      rig.root.visible = true;
+      rig.setColor(s.color);
+      rig.apply(pose, z);
+      if (!s.ghost) {
+        swimmerEffects(s, L, z, pose.x, sink);
+        if (movers < MOVERS && pose.stroking > 0.02 && !s.progress.finished)
+          swim[movers++]!.set(pose.x + pose.heading * HEAD_X, z, pose.heading, pose.stroking);
+      }
+      rig.head(point);
+      const reach = Math.cos(pose.pitch) * Math.cos(pose.yaw);
+      // A ghost sharing a lane gets its tag a step higher, so both can be read.
+      const above = (underwater ? 0.35 : 0.62) + (both && s.ghost ? 0.5 : 0);
+      tags.push(project(pose.x + reach * HEAD_X * 0.6, Math.max(0.1, point.y) + above, z));
+    }
+    this.rigs.real.forEach((rig, i) => (rig.root.visible = i < real));
+    this.rigs.ghost.forEach((rig, i) => (rig.root.visible = i < ghost));
+    this.foam.flush();
+    this.drops.flush();
+    this.mist.flush();
+    (this.waveUniforms.uCount!.value as THREE.Vector2).set(movers, ringCount);
+    this.setCuts(input.cuts, L);
+
+    /* ---- Foam map ---- */
+    r.setRenderTarget(this.foamTarget);
+    r.setClearColor(0x000000, 1);
+    r.clear();
+    r.render(this.foamScene, this.flat);
+
+    r.setRenderTarget(this.waveTarget);
+    r.render(this.waveScene, this.flat);
+
+    /* ---- What's under the surface, for the water to bend ---- */
+    if (!underwater) {
+      if (!this.refraction || this.refraction.width !== fullW || this.refraction.height !== fullH) {
+        this.refraction?.dispose();
+        this.refraction = new THREE.WebGLRenderTarget(fullW, fullH, { type: THREE.HalfFloatType, samples: 2 });
+      }
+      this.refraction.viewport.set(0, 0, width, height);
+      this.refraction.scissor.set(0, 0, width, height);
+      this.water.visible = false;
+      const people = this.venues.get(this.poolKey)!.children.filter((c) => c.name === "people");
+      people.forEach((c) => (c.visible = false));
+      this.cuts.forEach((c) => (c.userData.on = c.visible));
+      this.cuts.forEach((c) => (c.visible = false));
+      this.dropUniforms.uClip.value = 1;
+      r.clippingPlanes = [this.clip];
+      r.setRenderTarget(this.refraction);
+      r.render(this.scene, cam);
+      r.clippingPlanes = [];
+      this.dropUniforms.uClip.value = 0;
+      this.water.visible = true;
+      people.forEach((c) => (c.visible = true));
+      this.cuts.forEach((c) => (c.visible = c.userData.on as boolean));
+      this.waterUniforms.uScene!.value = this.refraction.texture;
+      r.shadowMap.autoUpdate = false;
+    }
+    (this.waterUniforms.uUvScale!.value as THREE.Vector2).set(width / fullW, height / fullH);
+    (this.waterUniforms.uResolution!.value as THREE.Vector2).set(width, height);
+    this.dropUniforms.uPixel.value = (2 * Math.tan((cam.fov * Math.PI) / 360)) / height;
+
+    r.setRenderTarget(null);
+    r.setViewport(0, 0, width, height);
+    r.setScissor(0, 0, width, height);
+    r.setScissorTest(true);
+    r.render(this.scene, cam);
+    r.setScissorTest(false);
+    r.shadowMap.autoUpdate = true;
+    // Label the pace line beside the swimmers, not on top of one.
+    const zs = input.swimmers.map((s) => laneCenter(s.laneIndex));
+    const cutTag = (x: number): HeadPoint => {
+      if (underwater) return { x: 0, y: 0, scale: 0, visible: false };
+      const near = project(x, 0.05, Math.min(POOL_W, Math.max(...zs, 0) + 2));
+      return near.visible && near.y < 0.95 ? near : project(x, 0.05, Math.max(0, Math.min(...zs, POOL_W) - 1.6));
+    };
+    return { tags, cuts: input.cuts.map((c) => cutTag(c.fraction * L)) };
+  }
+}

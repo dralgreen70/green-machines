@@ -5,7 +5,10 @@ import { formatGap, timeAtDistance, type RankedSwimmer } from "../timing";
 import type { RaceModel } from "../types";
 import { blendBox, followCamera, type WorldBox } from "./camera";
 import { hash01, poseFor } from "./pose";
-import { drawRaceScene, roundRect } from "./scene";
+import { drawRace3D, status3D } from "../render3d";
+import { broadcastShot } from "../render3d/cameras";
+import { drawRaceScene, type SceneInput } from "./scene";
+import { roundRect } from "./shapes";
 import { buildTimeline, type Timeline } from "./timeline";
 import { View } from "./view";
 
@@ -135,6 +138,12 @@ export interface FrameOptions {
   width: number;
   height: number;
   videoTime: number;
+  /** On-screen playback, which may trade resolution for smoothness. */
+  live?: boolean;
+}
+
+function soloWin(b: Broadcast): boolean {
+  return resultRows(b).some((row) => row.badge?.good);
 }
 
 export function drawBroadcastFrame(ctx: CanvasRenderingContext2D, b: Broadcast, opts: FrameOptions): void {
@@ -149,19 +158,40 @@ export function drawBroadcastFrame(ctx: CanvasRenderingContext2D, b: Broadcast, 
   ctx.fillStyle = "#020617";
   ctx.fillRect(0, 0, DESIGN_W, DESIGN_H);
 
-  const view = new View(rect, cameraFor(b, raceTime, v, rect), "vertical");
   const inIntro = v < timeline.intro;
   const finishedPlaces = new Map(
     projection.standings.filter((row) => row.finished).map((row) => [row.laneIndex, row.place])
   );
-  drawRaceScene(ctx, view, {
-    swimmers: inIntro ? [] : projection.swimmers,
+  const scene: SceneInput = {
+    swimmers: projection.swimmers,
     cuts: projection.cuts,
     poolLength: b.poolLength,
     course: b.model.course,
     waterTime: v,
     places: b.solo ? new Map() : finishedPlaces,
-  });
+  };
+  const shot = broadcastShot(b, raceTime, v);
+  const marks = clamp01((v - (timeline.intro - 1.15)) / 0.7);
+  const drawn = drawRace3D(
+    ctx,
+    rect,
+    {
+      ...scene,
+      ready: inIntro ? marks : 1,
+      cuts: inIntro ? [] : scene.cuts,
+      labels: inIntro || v > timeline.raceEndsAt + 1.5 ? "none" : "chips",
+      // Alone in the pool, beating your old best is the win.
+      places: b.solo && soloWin(b) ? new Map(b.finishes.map((f) => [f.laneIndex, 1])) : scene.places,
+      medals: !b.solo,
+    },
+    shot,
+    opts.live
+  );
+  // While 3D loads, hold on dark water; only draw flat if 3D can't run here.
+  if (!drawn && status3D() !== "loading") {
+    const view = new View(rect, cameraFor(b, raceTime, v, rect), "vertical");
+    drawRaceScene(ctx, view, { ...scene, swimmers: inIntro ? [] : scene.swimmers });
+  }
 
   // Slow-motion vignette.
   const slow = timeline.slow && raceTime > timeline.slow.from && raceTime < timeline.slow.to && v < timeline.raceEndsAt;
@@ -304,7 +334,7 @@ function drawHeader(ctx: CanvasRenderingContext2D, b: Broadcast, raceTime: numbe
   ctx.textAlign = "center";
   // Solo races stop the clock at the swimmer's touch, like a scoreboard.
   const stopAt = b.solo && b.finishes[0] ? b.finishes[0].time : b.duration;
-  ctx.fillText(formatTime(Math.min(raceTime, stopAt)), 874, 150);
+  ctx.fillText(formatTime(Math.min(raceTime, stopAt)), 874, 150, 272);
   ctx.textAlign = "left";
 }
 

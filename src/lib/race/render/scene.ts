@@ -9,6 +9,7 @@ import {
   underwaterDistance,
   type SwimPose,
 } from "./pose";
+import { roundRect } from "./shapes";
 import { drawSprite, foamSprite } from "./textures";
 import { drawSwimmer, drawSwimmerShadow, palette } from "./swimmer";
 import type { View } from "./view";
@@ -23,6 +24,10 @@ export interface SceneInput {
   /** Final place by lane index, shown once a swimmer finishes. */
   places?: Map<number, number>;
   labels?: "chips" | "none";
+  /** 3D only: 0 standing on the blocks, 1 set for the start. */
+  ready?: number;
+  /** 3D only: show places over finished swimmers (default yes). */
+  medals?: boolean;
 }
 
 interface Placed {
@@ -400,24 +405,6 @@ function drawCut(
   ctx.textBaseline = "middle";
   ctx.fillText(label, lx + width / 2, ly + fontPx * 0.75);
   ctx.restore();
-}
-
-export function roundRect(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  width: number,
-  height: number,
-  radius: number,
-): void {
-  const r = Math.max(0, Math.min(radius, width / 2, height / 2));
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + width, y, x + width, y + height, r);
-  ctx.arcTo(x + width, y + height, x, y + height, r);
-  ctx.arcTo(x, y + height, x, y, r);
-  ctx.arcTo(x, y, x + width, y, r);
-  ctx.closePath();
 }
 
 function drawChip(

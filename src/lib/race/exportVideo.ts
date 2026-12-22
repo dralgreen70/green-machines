@@ -1,6 +1,7 @@
 import type { RaceModel } from "./types";
 import { DESIGN_H, DESIGN_W, drawBroadcastFrame, prepareBroadcast, type Broadcast } from "./render/broadcast";
 import { renderSoundtrack } from "./render/audio";
+import { load3D } from "./render3d";
 import { drawReelFrame, prepareReel, renderReelSoundtrack } from "./render/reel";
 import type { MeetRecap, RecapSwim, RecapSwimmer } from "@/lib/recap/recap";
 
@@ -203,6 +204,7 @@ async function recordInRealTime(
 }
 
 export async function exportVideoJob(job: VideoJob, onProgress: (ratio: number) => void): Promise<ExportResult> {
+  await load3D();
   try {
     const encoded = await encodeWithWebCodecs(job, onProgress);
     if (encoded) return encoded;
