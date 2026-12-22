@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PoolCanvas, type LiveRace, type RenderMode } from "@/components/race/PoolCanvas";
 import { DEMO_STAR, SAMPLE_CSV, SAMPLE_MEET, createDemoHeat } from "@/lib/race/demo";
+import { raceDrama } from "@/lib/race/render/drama";
 import { LiveSound } from "@/lib/race/render/liveSound";
 import { drawBroadcastFrame, prepareBroadcast } from "@/lib/race/render/broadcast";
 import { load3D } from "@/lib/race/render3d";
@@ -289,7 +290,7 @@ export default function RaceStudio() {
     setHeatName(demo.heatName);
     setCourse(demo.course);
     setSelected(DEMO_STAR);
-    setHistoryId("ava-prelims");
+    setHistoryId("star-prelims");
     liveRef.current.clock.elapsed = at;
     liveRef.current.clock.playing = false;
     setElapsed(at);
@@ -700,6 +701,8 @@ export default function RaceStudio() {
     return haystack.includes(query);
   });
 
+  const pass = raceDrama(model).leadChanges.find((c) => elapsed >= c.time && elapsed < c.time + 2.4);
+
   return (
     <main
       className="min-h-screen bg-gradient-to-b from-sky-50 to-white"
@@ -764,6 +767,13 @@ export default function RaceStudio() {
           </div>
           <div className="relative">
           <PoolCanvas liveRef={liveRef} onFrame={onFrame} focusLane={selected} mode={mode} onMode={chooseMode} />
+            {pass && (
+              <p className="pointer-events-none absolute inset-x-0 top-3 text-center">
+                <span className="inline-block rounded-full bg-emerald-400 px-4 py-2 text-sm font-black text-emerald-950 shadow-xl sm:text-base">
+                  {pass.name} takes the lead
+                </span>
+              </p>
+            )}
             {ready && !playing && elapsed === 0 && activeCount > 0 && (
               <div className="pointer-events-none absolute inset-x-0 top-0 grid aspect-[1040/620] place-items-center">
                 <button

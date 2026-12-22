@@ -120,7 +120,7 @@ export default function HeroReel() {
         height={1280}
         className="block aspect-[9/16] w-full rounded-[1.6rem] bg-slate-900"
         role="img"
-        aria-label="Demo replay: six swimmers trade the lead in a 100 yard freestyle final, decided by three hundredths of a second."
+        aria-label="Demo replay: six swimmers in a 100 yard freestyle final. The lead changes after each turn, and the winner comes from behind on the last length."
       />
       <button
         type="button"

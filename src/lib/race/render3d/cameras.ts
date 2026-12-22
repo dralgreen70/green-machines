@@ -1,4 +1,5 @@
 import type { Broadcast } from "../render/broadcast";
+import { raceDrama } from "../render/drama";
 import { poseFor } from "../render/pose";
 import { projectRace, type ProjectedSwimmer } from "../project";
 import type { RaceModel } from "../types";
@@ -93,6 +94,38 @@ export function raceCenter(model: RaceModel, raceTime: number, L: number): numbe
   });
 }
 
+/** The camera starts in early, so the pass itself is seen close up. */
+const PUSH_IN = 1.5;
+const HOLD_AFTER = 1.1;
+const PULL_OUT = 1.6;
+
+/**
+ * The two swimmers trading the lead right now, and how far the camera has
+ * pushed in on them (0 to 1). Passes that come quickly one after another
+ * share a single push, so the camera never pumps in and out.
+ */
+export function passingNow(model: RaceModel, raceTime: number, L: number): { target: V3; across: number; push: number } | null {
+  let shown = -Infinity;
+  for (const change of raceDrama(model).leadChanges) {
+    if (change.time - shown < PUSH_IN + HOLD_AFTER + PULL_OUT) continue;
+    shown = change.time;
+    const since = raceTime - change.time;
+    if (since < -PUSH_IN || since > HOLD_AFTER + PULL_OUT) continue;
+    const push = since < 0 ? smooth(1 + since / PUSH_IN) : 1 - smooth((since - HOLD_AFTER) / PULL_OUT);
+    const lanes = [change.laneIndex, change.overLane];
+    const x = damped(model, raceTime, (p) => {
+      const xs = p.swimmers.filter((s) => lanes.includes(s.laneIndex)).map((s) => poseFor(s.progress, L).worldX);
+      return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : L / 2;
+    });
+    return {
+      target: [clamp(x, 1.5, L - 1.5), 0, (laneCenter(lanes[0]!) + laneCenter(lanes[1]!)) / 2],
+      across: (Math.abs(lanes[0]! - lanes[1]!) + 1) * LANE_W,
+      push,
+    };
+  }
+  return null;
+}
+
 export function studioShot(
   view: StudioView, model: RaceModel, swimmers: ProjectedSwimmer[], raceTime: number,
   L: number, aspect: number, focusLane: number, orbit: Orbit = NO_ORBIT
@@ -116,7 +149,9 @@ export function studioShot(
     }
     case "chase": {
       const x = clamp(cx, -0.5, L - 1);
-      return place([x + 0.8, 0, middle], 6.5 + across * 0.72, Math.PI + 0.3, 0.44, 40);
+      const wide = place([x + 0.8, 0, middle], 6.5 + across * 0.72, Math.PI + 0.3, 0.44, 40);
+      const pass = passingNow(model, raceTime, L);
+      return pass ? mixShots(wide, place(pass.target, 4.6 + pass.across * 0.5, Math.PI + 0.3, 0.4, 40), pass.push) : wide;
     }
     case "underwater": {
       const focus = swimmers.find((s) => s.laneIndex === focusLane) ?? swimmers[0];
@@ -147,7 +182,9 @@ export function studioShot(
     }
     default: {
       const x = clamp(cx, L > 30 ? 6 : 5.5, L - (L > 30 ? 6 : 5.5));
-      return place([x, 0, middle + 0.3], 8.6 + across * 0.44, Math.PI / 2 + 0.12, 0.40, 34);
+      const wide = place([x, 0, middle + 0.3], 8.6 + across * 0.44, Math.PI / 2 + 0.12, 0.40, 34);
+      const pass = passingNow(model, raceTime, L);
+      return pass ? mixShots(wide, place(pass.target, 5 + pass.across * 0.5, Math.PI / 2 + 0.12, 0.36, 34), pass.push) : wide;
     }
   }
 }
@@ -176,7 +213,7 @@ export function broadcastShot(b: Broadcast, raceTime: number, videoTime: number)
     return { target, fov, position: around(target, Math.max(10, fit * 0.92), mix(0.5, 0.24, u), 0.1), lift: 0.4 };
   }
   const cx = raceCenter(b.model, raceTime, L);
-  const chase: Shot = {
+  let chase: Shot = {
     target: [clamp(cx, 0.6, L - 1.2) + 0.5, 0, middle],
     fov,
     position: [0, 0, 0],
@@ -185,6 +222,18 @@ export function broadcastShot(b: Broadcast, raceTime: number, videoTime: number)
   // Drift slowly around the race so the picture never feels locked off.
   const drift = Math.PI + 0.24 + 0.16 * Math.sin(raceTime * 0.13 + 0.6);
   chase.position = around(chase.target, Math.max(7.4, fit), drift, clamp(0.5 + fit * 0.012, 0.5, 0.95));
+
+  // Push in on a pass, when there's a wider field to push in from.
+  const pass = hi > lo ? passingNow(b.model, raceTime, L) : null;
+  if (pass) {
+    const near: Shot = {
+      target: pass.target,
+      fov,
+      position: around(pass.target, Math.max(6, pass.across / 2 / (Math.tan((fov * Math.PI) / 360) * (9 / 16))), drift, 0.46),
+      lift: 0.12,
+    };
+    if (fit > 8) chase = mixShots(chase, near, pass.push);
+  }
 
   const wideRace = clamp((fit - 7.5) / 9);
   const low: V3 = [mix(0.45, 1.7, wideRace), mix(0.5, 0.2, wideRace), middle];

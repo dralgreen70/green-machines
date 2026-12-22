@@ -95,7 +95,7 @@ export default function Home() {
               <HeroReel />
             </div>
             <figcaption className="mt-3 text-center text-xs text-slate-400">
-              Made-up swimmers in a 0.03 second finish · drawn live, not a video
+              Made-up swimmers, chasing a pool record · drawn live, not a video
             </figcaption>
           </figure>
         </div>

@@ -73,10 +73,10 @@ export class LiveSound {
           { at: 0, play: (now) => startBeep(ctx, out, now) },
           wet(DIVE_SECONDS, 0.5, 1.1),
           ...drama.turns.map((t) => wet(t, 0.12, 0.5)),
-          ...drama.leadChanges.map((t, n) => ({
+          ...drama.leadChanges.map(({ time: t }, n) => ({
             at: t + 0.1,
             play: (now: number) => {
-              shouts(ctx, out, now, random, Math.min(1, 0.4 + n * 0.15));
+              shouts(ctx, out, now, random, Math.min(1, 0.6 + n * 0.2));
               if (n % 2 === 1) whistle(ctx, out, now + 0.3, random, 0.9);
             },
           })),

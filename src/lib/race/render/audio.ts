@@ -30,10 +30,10 @@ export async function renderSoundtrack(b: Broadcast, sampleRate = 48000): Promis
   for (let v = timeline.raceEndsAt, k = 0; v < total - 0.8; v += 0.4, k += 1) crowd.set(Math.max(0.12, 0.95 - k * 0.05), v, 0.3);
   crowd.set(0, Math.max(0, total - 0.8), 0.2);
 
-  drama.leadChanges.forEach((t, n) => {
+  drama.leadChanges.forEach(({ time: t }, n) => {
     if (skipped(t)) return;
     const at = timeline.videoTimeAt(t) + 0.12;
-    shouts(ctx, master, at, random, Math.min(1, 0.4 + n * 0.15));
+    shouts(ctx, master, at, random, Math.min(1, 0.6 + n * 0.2));
     if (n % 2 === 1) whistle(ctx, master, at + 0.3, random, 0.9);
   });
   if (b.finishes[0]) {

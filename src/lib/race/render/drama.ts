@@ -3,10 +3,19 @@ import { clockFromGhost, distanceAtTime } from "../timing";
 import { poolLengthFor } from "../events";
 import type { RaceModel, SwimmerClock } from "../types";
 
+/** Someone taking the lead and keeping it for a moment. */
+export interface LeadChange {
+  /** Race seconds when they go by. */
+  time: number;
+  laneIndex: number;
+  name: string;
+  /** Lane of the swimmer who was ahead. */
+  overLane: number;
+}
+
 /** What the crowd reacts to, worked out from the race itself. */
 export interface Drama {
-  /** Race seconds when someone new takes the lead and keeps it for a moment. */
-  leadChanges: number[];
+  leadChanges: LeadChange[];
   /** Race seconds when anyone reaches a wall, not counting the finish. */
   turns: number[];
   /** Race seconds of each finish, first to last. */
@@ -21,18 +30,32 @@ const HOLD = 0.25;
 
 const clamp = (v: number) => Math.max(0, Math.min(1, v));
 
+/** The camera asks every frame, and a race never changes. */
+const cache = new WeakMap<RaceModel, Drama>();
+
 /**
  * The crowd builds through the race, gets louder when it's close, jumps at
  * every lead change (more each time), and lifts the roof at the finish.
  */
 export function raceDrama(model: RaceModel): Drama {
+  const known = cache.get(model);
+  if (known) return known;
+  const drama = workOut(model);
+  cache.set(model, drama);
+  return drama;
+}
+
+function workOut(model: RaceModel): Drama {
   const entries = raceEntries(model);
   const finishes = entries.map((e) => e.clock.timeInSeconds).sort((a, b) => a - b);
   // Alone in the pool, the race is against the ghosts.
   const clocks: SwimmerClock[] = entries.map((e) => e.clock);
+  const who = entries.map((e) => ({ laneIndex: e.laneIndex, name: e.name }));
   if (entries.length === 1) {
     for (const g of model.ghosts) {
-      if (g.mode !== "cut" && g.timeInSeconds > 0) clocks.push(clockFromGhost(g, poolLengthFor(g.course)));
+      if (g.mode === "cut" || !(g.timeInSeconds > 0)) continue;
+      clocks.push(clockFromGhost(g, poolLengthFor(g.course)));
+      who.push({ laneIndex: g.laneIndex ?? entries[0]!.laneIndex, name: g.label });
     }
   }
   const win = finishes[0] ?? 0;
@@ -40,7 +63,9 @@ export function raceDrama(model: RaceModel): Drama {
     e.clock.splits.map((s) => s.cumulativeSplitTime).filter((t) => t > 0 && t < e.clock.timeInSeconds - 0.5)
   );
 
-  const leadChanges: number[] = [];
+  const leadChanges: LeadChange[] = [];
+  const passed = (time: number, by: number, over: number) =>
+    leadChanges.push({ time, ...who[by]!, overLane: who[over]!.laneIndex });
   const gaps: number[] = [];
   let leader = -1;
   let rival = -1;
@@ -69,13 +94,13 @@ export function raceDrama(model: RaceModel): Drama {
       rival = first;
       since = t;
     } else if (t - since >= HOLD) {
-      leadChanges.push(since);
+      passed(since, first, leader);
       leader = first;
       rival = -1;
     }
   }
   // A pass right at the wall counts even without time to hold it.
-  if (rival >= 0) leadChanges.push(since);
+  if (rival >= 0) passed(since, rival, leader);
 
   const excitement = (raceTime: number): number => {
     if (!finishes.length || raceTime < 0) return 0;
@@ -84,11 +109,11 @@ export function raceDrama(model: RaceModel): Drama {
     const gap = gaps[Math.min(gaps.length - 1, Math.floor(raceTime / STEP))] ?? 5;
     const close = Math.exp(-gap / 0.9);
     let level = 0.16 + 0.2 * progress ** 1.6 + 0.16 * close * (0.3 + 0.7 * progress);
-    leadChanges.forEach((at, n) => {
-      const age = raceTime - at;
+    leadChanges.forEach((change, n) => {
+      const age = raceTime - change.time;
       if (age < 0) return;
       // Each change lifts the noise for good, and spikes it for a moment.
-      level += 0.035 + (0.13 + 0.03 * n) * Math.min(1, age / 0.25) * Math.exp(-age / 2.4);
+      level += 0.05 + (0.2 + 0.05 * n) * Math.min(1, age / 0.25) * Math.exp(-age / 2.4);
     });
     level += 0.22 * clamp((progress - 0.82) / 0.18);
     // The start itself brings a cheer once the swimmers are in.

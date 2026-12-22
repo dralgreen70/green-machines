@@ -3,22 +3,22 @@ import { splitsFromCumulative } from "./timing";
 import type { Course, GhostSpec, LaneEntry } from "./types";
 
 /**
- * The race everyone sees first: six made-up swimmers, never real kids. Times
- * at each wall are set so the lead changes twice on every length after the
- * first: Quinn, Riley, Nora, Quinn again, Skye, Nora again, and then Ava, who
- * wins by 0.03 in the last few yards and breaks the pool record by 0.02.
+ * The race everyone sees first: six made-up swimmers, never real kids. The
+ * field spreads out so every move shows. A new swimmer powers out of each turn
+ * to take the lead: Quinn, then Nora, then Skye. Tess holds an even pace, comes
+ * from behind on the last length, and breaks the pool record by 0.10.
  */
 const FIELD: Array<{ lane: number; firstName: string; lastName: string; walls: [number, number, number, number] }> = [
-  { lane: 2, firstName: "Riley", lastName: "Cole", walls: [11.08, 23.58, 36.58, 49.47] },
-  { lane: 3, firstName: "Skye", lastName: "Marsh", walls: [11.4, 24.05, 36.33, 49.22] },
-  { lane: 4, firstName: "Quinn", lastName: "Hart", walls: [11.02, 23.64, 36.4, 49.31] },
-  { lane: 5, firstName: "Nora", lastName: "Vale", walls: [11.3, 23.5, 36.47, 49.11] },
-  { lane: 6, firstName: "Ava", lastName: "Reyes", walls: [11.35, 23.9, 36.6, 49.08] },
-  { lane: 7, firstName: "June", lastName: "Park", walls: [11.28, 23.8, 36.62, 49.39] },
+  { lane: 2, firstName: "Brooke", lastName: "Park", walls: [11.9, 24.6, 37.6, 50.95] },
+  { lane: 3, firstName: "Riley", lastName: "Cole", walls: [11.5, 24.2, 37.2, 50.4] },
+  { lane: 4, firstName: "Quinn", lastName: "Hart", walls: [11.0, 23.9, 37.0, 50.1] },
+  { lane: 5, firstName: "Nora", lastName: "Vale", walls: [11.2, 23.3, 36.65, 49.6] },
+  { lane: 6, firstName: "Skye", lastName: "Marsh", walls: [11.7, 23.55, 36.05, 49.14] },
+  { lane: 7, firstName: "Tess", lastName: "Reyes", walls: [12.0, 24.3, 36.6, 48.9] },
 ];
-const RECORD = [11.4, 23.85, 36.55, 49.1];
-/** Ava's lane, counting from zero. */
-export const DEMO_STAR = 5;
+const RECORD = [11.3, 23.7, 36.35, 49.0];
+/** The winner's lane, counting from zero. */
+export const DEMO_STAR = 6;
 
 export function createDemoHeat(): {
   heatName: string;
@@ -51,11 +51,11 @@ export function createDemoHeat(): {
         index === DEMO_STAR
           ? [
               {
-                id: "ava-prelims",
+                id: "star-prelims",
                 date: "2026-12-11",
                 meetName: "Prelims",
                 timeInSeconds: 49.94,
-                splits: splitsFromCumulative([11.52, 24.2, 37.05, 49.94], 25),
+                splits: splitsFromCumulative([12.1, 24.6, 37.2, 49.94], 25),
                 eventName: "100 Freestyle SCY",
                 course: "SCY",
                 stroke: "freestyle",
@@ -72,8 +72,8 @@ export function createDemoHeat(): {
       {
         id: "pool-record",
         mode: "cut",
-        label: "Pool Record 49.10",
-        timeInSeconds: 49.1,
+        label: "Pool Record 49.00",
+        timeInSeconds: 49,
         splits: splitsFromCumulative(RECORD, 25),
         lengths: 4,
         stroke: "freestyle",
@@ -102,5 +102,5 @@ Event 5  Girls 100 Yard Freestyle
       28.10    30.32
   3 Gale, Lilly               11 RACE                 1:02.15
       29.80    32.35
- -- Gale, Ava                  12 RACE                    NS
+ -- Gale, Tess                 12 RACE                    NS
 `;
