@@ -40,7 +40,11 @@ export interface Orbit {
 export const NO_ORBIT: Orbit = { yaw: 0, tilt: 0, zoom: 1 };
 
 export function mixShots(a: Shot, b: Shot, t: number): Shot {
-  const k = smooth(t);
+  return mixPlain(a, b, smooth(t));
+}
+
+/** Blend by a share that is already eased. */
+function mixPlain(a: Shot, b: Shot, k: number): Shot {
   const v = (p: V3, q: V3): V3 => [mix(p[0], q[0], k), mix(p[1], q[1], k), mix(p[2], q[2], k)];
   return {
     position: v(a.position, b.position),
@@ -199,6 +203,49 @@ export function studioShot(
   }
 }
 
+/** A finish closer than this gets an extra angle at the wall. */
+export const PHOTO_FINISH = 0.3;
+/** Race seconds around the first touch spent on that angle. */
+const WALL_BEFORE = 0.42;
+const WALL_AFTER = 0.2;
+
+/** How far the finish camera has pushed in: eased up through the slow motion, and back out after it. */
+export function finishPush(slow: { from: number; to: number } | null, raceTime: number): number {
+  if (!slow || raceTime <= slow.from) return 0;
+  return smooth((raceTime - slow.from) / 0.75) * (1 - smooth((raceTime - slow.to + 0.1) / 0.9));
+}
+
+/** The lanes that touched within a photo finish of the winner. */
+function closeLanes(b: Broadcast): number[] {
+  const first = b.finishes[0]?.time ?? 0;
+  return b.finishes.filter((f) => f.time - first < PHOTO_FINISH).map((f) => f.laneIndex);
+}
+
+/** Underwater at the wall, looking across the lanes that are fighting for the touch. */
+function wallShot(b: Broadcast, lanes: number[], finishX: number, raceTime: number): Shot {
+  const L = b.poolLength;
+  const first = b.finishes[0]!.time;
+  const inward = finishX === 0 ? 1 : -1;
+  const lo = Math.min(...lanes);
+  const hi = Math.max(...lanes);
+  // Look from the side where the next lane is empty, or its swimmer is farthest back.
+  const next = (lane: number) => (lane < 0 || lane >= LANES ? -1 : (b.finishes.find((f) => f.laneIndex === lane)?.time ?? Infinity));
+  const side = next(hi + 1) >= next(lo - 1) ? 1 : -1;
+  const nearZ = laneCenter(side === 1 ? hi : lo);
+  const farZ = laneCenter(side === 1 ? lo : hi);
+  const creep = clamp((raceTime - first + WALL_BEFORE) / (WALL_BEFORE + WALL_AFTER));
+  const x = finishX + inward * mix(1.7, 1.45, creep);
+  return {
+    position: [clamp(x, 0.4, L - 0.4), -1.6, clamp(nearZ + side * 2.7, 0.3, POOL_W - 0.3)],
+    // Low enough that the farther swimmers show underneath the nearer one.
+    target: [finishX + inward * 0.85, -0.62, nearZ],
+    fov: 64,
+    lift: 0.16,
+    focus: [finishX + inward * 0.6, -0.2, mix(nearZ, farZ, 0.25)],
+    blur: 0.4,
+  };
+}
+
 /** The directed camera for the vertical video: blocks, start, chase, finish, results. */
 export function broadcastShot(b: Broadcast, raceTime: number, videoTime: number): Shot {
   const L = b.poolLength;
@@ -259,10 +306,30 @@ export function broadcastShot(b: Broadcast, raceTime: number, videoTime: number)
     // From the water side, so the blocks never hide the touch. Finishing at the
     // blocks means crossing to the other side of the race, so cut there.
     const yaw = finishX === 0 ? mix(0.62, 0.26, wideRace) : Math.PI + mix(0.5, 0.26, wideRace);
-    const close: Shot = { target: wall, fov, position: around(wall, Math.max(6.4, fit * 1.06), yaw, 0.4), lift: 0.1, focus: wall, blur: 0.8 };
+    // In slow motion, lean in on whoever is deciding it.
+    const push = finishPush(timeline.slow, raceTime);
+    const deciding = closeLanes(b);
+    const decidingMiddle = (laneCenter(Math.min(...deciding)) + laneCenter(Math.max(...deciding))) / 2;
+    const decidingAcross = (Math.max(...deciding) - Math.min(...deciding)) * LANE_W + 4;
+    const wide: Shot = { target: wall, fov, position: around(wall, Math.max(6.4, fit * 1.06), yaw, 0.4), lift: 0.1, focus: wall, blur: 0.8 };
+    const tight = fov - 7;
+    const tightFit = decidingAcross / 2 / (Math.tan((tight * Math.PI) / 360) * (9 / 16));
+    const leanAt: V3 = [wall[0], 0, decidingMiddle];
+    const lean: Shot = {
+      ...wide,
+      target: leanAt,
+      fov: tight,
+      position: around(leanAt, Math.min(Math.max(6.4, fit * 1.06) * 0.84, Math.max(5.6, tightFit)), yaw, 0.36),
+      focus: leanAt,
+    };
+    const close = push > 0 ? mixPlain(wide, lean, push) : wide;
     const into = raceTime - (first - 1.75);
     if (finishX === 0) shot = into > 0 ? close : shot;
     else shot = mixShots(shot, close, (into + 0.8) / 2.2);
+    // Too close to call from above: cut to the wall for the touch itself.
+    const toTouch = raceTime - first;
+    if (timeline.slow && deciding.length > 1 && toTouch > -WALL_BEFORE && toTouch < WALL_AFTER && videoTime < timeline.raceEndsAt)
+      shot = wallShot(b, deciding, finishX, raceTime);
     const after = videoTime - timeline.raceEndsAt;
     if (after > 0) {
       const rows = Math.min(6, b.finishes.length);

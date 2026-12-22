@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { wideCamera } from "@/lib/race/render/camera";
+import { finishFlash } from "@/lib/race/render/drama";
 import { drawRaceScene, type SceneInput } from "@/lib/race/render/scene";
 import { View } from "@/lib/race/render/view";
 import { drawRace3D, liveStep, load3D, quality3D, setQuality3D, status3D, type Status3D } from "@/lib/race/render3d";
@@ -175,6 +176,8 @@ export function PoolCanvas({
           poolLength,
           course: model.course,
           waterTime: now / 1000,
+          // The clock stops on the last touch, so don't leave the light on there.
+          flash: clock.elapsed < projection.duration ? finishFlash(model, clock.elapsed) : null,
           places: new Map(
             projection.standings.filter((row) => row.finished).map((row) => [row.laneIndex, row.place])
           ),

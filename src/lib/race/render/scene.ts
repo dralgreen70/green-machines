@@ -1,3 +1,4 @@
+import type { FinishFlash } from "./drama";
 import type { CutLine, ProjectedSwimmer } from "../project";
 import { turnStyle } from "../events";
 import type { Course } from "../types";
@@ -26,6 +27,8 @@ export interface SceneInput {
   labels?: "chips" | "none";
   /** 3D only: 0 standing on the blocks, 1 set for the start. */
   ready?: number;
+  /** 3D only: light across the wall at the first touch. */
+  flash?: FinishFlash | null;
   /** 3D only: show places over finished swimmers (default yes). */
   medals?: boolean;
 }

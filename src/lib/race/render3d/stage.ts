@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { CutLine } from "../project";
+import { FLASH_SECONDS } from "../render/drama";
 import type { SceneInput } from "../render/scene";
 import type { Course } from "../types";
 import { Bloom } from "./bloom";
@@ -284,6 +285,7 @@ export class RaceStage {
   private venues = new Map<string, THREE.Group>();
   private rigs: { real: SwimmerRig[]; ghost: SwimmerRig[] } = { real: [], ghost: [] };
   private cuts: THREE.Mesh[] = [];
+  private flash: THREE.Mesh;
   private light: THREE.DirectionalLight;
   private clip = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0.06);
   private poolKey = "";
@@ -470,6 +472,7 @@ export class RaceStage {
       })
     );
     this.scene.add(this.water);
+    this.flash = this.buildFlash();
   }
 
   /** The browser took the graphics context away (checked live, not by event). */
@@ -530,6 +533,45 @@ export class RaceStage {
     cam.updateProjectionMatrix();
   }
 
+  private buildFlash(): THREE.Mesh {
+    const plane = new THREE.PlaneGeometry(1.5, POOL_W);
+    plane.rotateX(-Math.PI / 2);
+    const mesh = new THREE.Mesh(
+      plane,
+      new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        // Over the wall and the coping, not cut off by them.
+        polygonOffset: true,
+        polygonOffsetFactor: -4,
+        polygonOffsetUnits: -400,
+        uniforms: { uAge: { value: 0 }, uLane: { value: 0.5 } },
+        vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+        fragmentShader: `varying vec2 vUv; uniform float uAge, uLane;
+          void main(){
+            float d = abs(vUv.x - 0.5) * 2.0;
+            // The plane's far edge is lane 1, so flip to count lanes from there.
+            float along = abs((1.0 - vUv.y) - uLane);
+            float reach = uAge * 4.5 + 0.03;
+            float lit = smoothstep(reach, reach - 0.05, along);
+            float tip = lit * smoothstep(reach - 0.14, reach, along);
+            float fade = smoothstep(0.0, 0.03, uAge) * pow(max(0.0, 1.0 - uAge / ${FLASH_SECONDS}), 1.6);
+            float core = smoothstep(0.09, 0.04, d);
+            float glow = pow(1.0 - d, 3.0) * 0.55;
+            vec3 col = mix(vec3(0.10, 0.95, 0.62), vec3(1.0), core * 0.75) * (1.0 + 2.6 * core + 1.5 * tip);
+            gl_FragColor = vec4(col, max(core, glow) * lit * fade);
+            #include <tonemapping_fragment>
+            #include <colorspace_fragment>
+          }`,
+      })
+    );
+    mesh.renderOrder = 4;
+    mesh.visible = false;
+    this.scene.add(mesh);
+    return mesh;
+  }
+
   private rig(kind: "real" | "ghost", index: number): SwimmerRig {
     const list = this.rigs[kind];
     while (list.length <= index) {
@@ -538,6 +580,16 @@ export class RaceStage {
       this.scene.add(rig.root);
     }
     return list[index]!;
+  }
+
+  /** Light racing out along the wall from the lane that touched first. */
+  private setFlash(flash: SceneInput["flash"], L: number, underwater: boolean): void {
+    this.flash.visible = flash != null;
+    if (!flash) return;
+    const { uAge, uLane } = (this.flash.material as THREE.ShaderMaterial).uniforms;
+    uAge!.value = flash.since;
+    uLane!.value = laneCenter(flash.laneIndex) / POOL_W;
+    this.flash.position.set(flash.end === 1 ? L - 0.16 : 0.16, underwater ? -0.04 : 0.05, POOL_W / 2);
   }
 
   private setCuts(cuts: CutLine[], L: number): void {
@@ -597,9 +649,11 @@ export class RaceStage {
     (this.waterUniforms.uViewProjection!.value as THREE.Matrix4).multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
 
     const cuts = this.cuts.map((c) => c.visible);
+    const flash = this.flash.visible;
     const background = this.scene.background;
     this.water.visible = false;
     this.cuts.forEach((c) => (c.visible = false));
+    this.flash.visible = false;
     this.scene.background = null;
     this.dropUniforms.uClip.value = 2;
     r.clippingPlanes = [this.above];
@@ -611,6 +665,7 @@ export class RaceStage {
     this.dropUniforms.uClip.value = 0;
     this.scene.background = background;
     this.cuts.forEach((c, i) => (c.visible = cuts[i]!));
+    this.flash.visible = flash;
     this.water.visible = true;
     this.waterUniforms.uMirror!.value = this.mirror.texture;
   }
@@ -703,7 +758,7 @@ export class RaceStage {
       rig.head(point);
       const reach = Math.cos(pose.pitch) * Math.cos(pose.yaw);
       // A ghost sharing a lane gets its tag a step higher, so both can be read.
-      const above = (underwater ? 0.35 : 0.62) + (both && s.ghost ? 0.5 : 0);
+      const above = (underwater ? 0.2 : 0.62) + (both && s.ghost ? 0.5 : 0);
       tags.push(project(pose.x + reach * HEAD_X * 0.6, Math.max(0.1, point.y) + above, z));
     }
     this.rigs.real.forEach((rig, i) => (rig.root.visible = i < real));
@@ -713,6 +768,7 @@ export class RaceStage {
     this.mist.flush();
     (this.waveUniforms.uCount!.value as THREE.Vector2).set(movers, ringCount);
     this.setCuts(input.cuts, L);
+    this.setFlash(input.flash, L, underwater);
 
     // Before any pass draws spray, or that pass would use the last frame's camera.
     this.dropUniforms.uPixel.value = (2 * Math.tan((cam.fov * Math.PI) / 360)) / height;
@@ -743,6 +799,7 @@ export class RaceStage {
       people.forEach((c) => (c.visible = false));
       this.cuts.forEach((c) => (c.userData.on = c.visible));
       this.cuts.forEach((c) => (c.visible = false));
+      this.flash.visible = false;
       this.dropUniforms.uClip.value = 1;
       r.clippingPlanes = [this.clip];
       r.setRenderTarget(this.refraction);
@@ -752,6 +809,7 @@ export class RaceStage {
       this.water.visible = true;
       people.forEach((c) => (c.visible = true));
       this.cuts.forEach((c) => (c.visible = c.userData.on as boolean));
+      this.flash.visible = input.flash != null;
       this.waterUniforms.uScene!.value = this.refraction.texture;
       r.shadowMap.autoUpdate = false;
     }

@@ -20,6 +20,8 @@ export interface Drama {
   turns: number[];
   /** Race seconds of each finish, first to last. */
   finishes: number[];
+  /** Lane of the first to finish, if anyone does. */
+  winner: number | null;
   /** How loud the crowd is at a race second, 0 to 1. */
   excitement(raceTime: number): number;
 }
@@ -120,5 +122,27 @@ function workOut(model: RaceModel): Drama {
     level += 0.14 * Math.exp(-(((raceTime - 1.6) / 1.2) ** 2));
     return clamp(level);
   };
-  return { leadChanges, turns, finishes, excitement };
+  const winner = entries.find((e) => e.clock.timeInSeconds === win)?.laneIndex ?? null;
+  return { leadChanges, turns, finishes, winner, excitement };
+}
+
+/** A line of light across the finish wall, set off by the first touch. */
+export interface FinishFlash {
+  /** Which end of the pool, 0 or 1. */
+  end: 0 | 1;
+  /** Lane it spreads from. */
+  laneIndex: number;
+  /** Race seconds since the touch. */
+  since: number;
+}
+
+export const FLASH_SECONDS = 1.1;
+
+/** The finish flash at this race second, or null when there isn't one. */
+export function finishFlash(model: RaceModel, raceTime: number): FinishFlash | null {
+  const { finishes, winner } = raceDrama(model);
+  const since = raceTime - (finishes[0] ?? Infinity);
+  if (winner == null || since < 0 || since >= FLASH_SECONDS) return null;
+  const lengths = raceEntries(model).find((e) => e.laneIndex === winner)?.clock.lengths ?? 1;
+  return { end: lengths % 2 === 1 ? 1 : 0, laneIndex: winner, since };
 }

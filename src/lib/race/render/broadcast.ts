@@ -7,6 +7,7 @@ import { blendBox, followCamera, type WorldBox } from "./camera";
 import { hash01, poseFor } from "./pose";
 import { drawRace3D, status3D } from "../render3d";
 import { broadcastShot } from "../render3d/cameras";
+import { finishFlash } from "./drama";
 import { drawRaceScene, type SceneInput } from "./scene";
 import { roundRect } from "./shapes";
 import { buildTimeline, type Timeline } from "./timeline";
@@ -170,6 +171,8 @@ export function drawBroadcastFrame(ctx: CanvasRenderingContext2D, b: Broadcast, 
     poolLength: b.poolLength,
     course: b.model.course,
     waterTime: v,
+    // The race clock stops with the last finish; the light still fades out.
+    flash: finishFlash(b.model, raceTime + Math.max(0, v - timeline.raceEndsAt)),
     places: b.solo ? new Map() : finishedPlaces,
   };
   const shot = broadcastShot(b, raceTime, v);
