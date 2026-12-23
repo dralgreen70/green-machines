@@ -59,7 +59,7 @@ export function resolvePostgresDatabaseUrl(
 }
 
 /**
- * Prisma CLI loads `.env`, but `tsx scripts/sync-times.ts` does not.
+ * Prisma CLI loads `.env`, but `tsx scripts/sync-lsc.ts` does not.
  * Keep an already-provided URL (GitHub Actions secret or the shell) and
  * only fill DATABASE_URL from `.env` when it is missing.
  */

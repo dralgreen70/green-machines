@@ -22,6 +22,8 @@ model Swimmer {
   favorites       Favorite[]
   invites         Invite[]
   cuts            SwimmerCuts?
+  source          SwimmerSource?
+  held            HeldMatch[]
   pbRecaps        PbRecap[]
 
   @@unique([firstName, lastName])
@@ -37,6 +39,55 @@ model SwimmerCuts {
   birthYear  Int
   updatedAt  DateTime @default(now())
   swimmer    Swimmer  @relation(fields: [swimmerId], references: [id], onDelete: Cascade)
+}
+
+/// How a swimmer shows up in posted results: their teams and other spellings of
+/// their first name. Entered by the family, or learned from their first results.
+model SwimmerSource {
+  swimmerId  Int       @id
+  clubs      String[]  @default([])
+  aliases    String[]  @default([])
+  updatedAt  DateTime  @default(now())
+  /// When every posted file was last read for this swimmer. Older than
+  /// updatedAt (or empty) means the next check reads them all again.
+  fullReadAt DateTime?
+  swimmer    Swimmer   @relation(fields: [swimmerId], references: [id], onDelete: Cascade)
+}
+
+/// Results under a swimmer's name that may be someone else's. Not imported
+/// until the family says yes.
+model HeldMatch {
+  id        Int      @id @default(autoincrement())
+  swimmerId Int
+  team      String
+  meetName  String
+  meetDate  DateTime
+  swims     Int
+  /// open, or no (a different swimmer).
+  status    String   @default("open")
+  createdAt DateTime @default(now())
+  swimmer   Swimmer  @relation(fields: [swimmerId], references: [id], onDelete: Cascade)
+
+  @@unique([swimmerId, team, meetName])
+}
+
+/// A results file the sync has read, so it isn't downloaded every time.
+model SyncFile {
+  key    String   @id
+  source String
+  readAt DateTime @default(now())
+}
+
+/// One check of one results site.
+model SyncRun {
+  id         Int      @id @default(autoincrement())
+  source     String
+  ok         Boolean
+  filesRead  Int      @default(0)
+  added      Int      @default(0)
+  finishedAt DateTime @default(now())
+
+  @@index([source, finishedAt])
 }
 
 model SwimTime {

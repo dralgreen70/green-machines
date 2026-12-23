@@ -138,6 +138,7 @@ function parseSdif(text: string): ParseReport {
   const swims: ParsedSwim[] = [];
   let meetName = "";
   let relays = 0;
+  let team: Team = {};
   // Splits follow the individual result they belong to. A DQ/NS has no swim
   // row, and its G0 must not overwrite the previous swim's splits.
   let acceptSplits = false;
@@ -152,6 +153,11 @@ function parseSdif(text: string): ParseReport {
       meetName = field(data, 12, 30).trim() || meetName;
       continue;
     }
+    if (code === "C1") {
+      // Two letters of LSC, then the team's own code.
+      team = teamOf(field(data, 12, 6).slice(2), field(data, 18, 30));
+      continue;
+    }
     if (code === "E0") {
       relays += 1;
       continue;
@@ -159,7 +165,7 @@ function parseSdif(text: string): ParseReport {
     if (code === "D0") {
       const swim = readD0(data, meetName, warnings);
       acceptSplits = Boolean(swim);
-      if (swim) swims.push(swim);
+      if (swim) swims.push({ ...swim, ...team });
       continue;
     }
     if (code === "G0") {
@@ -325,6 +331,17 @@ function hy3ResultDate(line: string): string {
   return `${match[3]}-${match[1]}-${match[2]}`;
 }
 
+interface Team {
+  team?: string;
+  teamName?: string;
+}
+
+function teamOf(code: string, name: string): Team {
+  const team = code.trim();
+  const teamName = name.trim();
+  return { ...(team && { team }), ...(teamName && { teamName }) };
+}
+
 function hy3MeetName(line: string): string {
   const body = line.slice(2, 128);
   // The meet name is a 45-character field. A long name sits against the
@@ -351,6 +368,7 @@ function parseHy3(text: string): ParseReport {
         isMinor: boolean;
       }
     | null = null;
+  let team: Team = {};
   let pendingEvent: { distance: number; stroke: Stroke; course: Course } | null = null;
   // G1/H1 belong to the E2 just read. A rejected DQ must not donate its
   // splits to the previous swim, or pop that swim when the DQ reason arrives.
@@ -368,6 +386,10 @@ function parseHy3(text: string): ParseReport {
     const code = codeOf(line);
     if (code === "B1") {
       meetName = hy3MeetName(line) || meetName;
+      continue;
+    }
+    if (code === "C1") {
+      team = teamOf(line.slice(2, 7), line.slice(7, 37));
       continue;
     }
     if (code === "D1") {
@@ -407,6 +429,7 @@ function parseHy3(text: string): ParseReport {
           lastName: current.lastName,
           isMinor: current.isMinor,
           age: current.age,
+          ...team,
           eventName: eventTitle(event.distance, event.stroke, real.course),
           distance: event.distance,
           stroke: event.stroke,
@@ -433,6 +456,7 @@ function parseHy3(text: string): ParseReport {
         lastName: current.lastName,
         isMinor: current.isMinor,
         age: current.age,
+        ...team,
         eventName: eventTitle(event.distance, event.stroke, event.course),
         distance: event.distance,
         stroke: event.stroke,

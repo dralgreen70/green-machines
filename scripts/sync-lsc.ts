@@ -1,6 +1,5 @@
 /**
  * Weekly public-results sync. See scripts/lsc/sync-lsc.ts and docs/lsc-sync.md.
- * The USA Swimming Data Hub scraper remains available as `npm run sync:usas`.
  */
 import { runLscSync } from "./lsc/sync-lsc";
 

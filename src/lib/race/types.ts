@@ -126,6 +126,9 @@ export interface ParsedSwim {
   isMinor: boolean;
   age?: number;
   eventName: string;
+  /** Team code ("TCA") and full name, when the file has them. */
+  team?: string;
+  teamName?: string;
   distance: number | null;
   stroke: Stroke;
   course: Course;

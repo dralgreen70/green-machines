@@ -6,19 +6,21 @@
  *   npx tsx scripts/sync-lsc.ts --since 2026-03-01 --source pacific
  *
  * Dry-run discovers and parses the live sites and prints what it would write.
- * It does not open a database connection. Without --dry-run, tracked swimmers
- * come from Postgres and new swims are inserted. A swim we already have
+ * With --swimmers it does not open a database connection; without, it reads the
+ * roster and writes nothing. Without --dry-run, new swims are inserted. A swim we already have
  * (sameSwim) is not inserted again; missing splits are backfilled.
  *
  * The process exits non-zero when a source cannot fetch its meet list, so a
  * broken weekly run is not reported as success.
  */
 
-import { collapseRounds, noonUtc, planSwims, type StoredTime } from "./dedupe";
-import { withHints } from "./matcher";
+import { collapseRounds, noonUtc, planSwims, sameTimeSwim, type StoredTime } from "./dedupe";
+import { safeDisplayName } from "../../src/lib/race/privacy";
+import { identify, learnClub, withHints } from "./matcher";
 import { collectNorthTexas } from "./ntswim";
 import { collectPacific } from "./pacswim";
-import type { CollectOptions, LscSwim, SourceRun, SwimmerRun, TrackedSwimmer } from "./types";
+import { filesRead, finishSwimmers, holdMatches, loadRoster, readersFor, recordRun, rememberFiles, type RosterRow } from "./state";
+import type { CollectOptions, Collected, LscSwim, SourceRun, SwimmerRun, TrackedSwimmer } from "./types";
 
 interface Args {
   dryRun: boolean;
@@ -28,18 +30,9 @@ interface Args {
   names: { firstName: string; lastName: string }[];
 }
 
-interface Collected {
-  meetsDiscovered: number;
-  meetsWithFiles: number;
-  swims: LscSwim[];
-  errors: string[];
-}
-
+/** A year back. Files already read are skipped, so going back this far costs one page. */
 export function defaultSince(now = new Date()): string {
-  const year = now.getUTCFullYear();
-  const month = now.getUTCMonth() + 1;
-  if (month === 1) return `${year - 1}-12-01`;
-  return `${year}-01-01`;
+  return new Date(Date.UTC(now.getUTCFullYear() - 1, now.getUTCMonth(), now.getUTCDate())).toISOString().slice(0, 10);
 }
 
 export function defaultUntil(now = new Date()): string {
@@ -103,101 +96,93 @@ function swimmersFromNames(names: { firstName: string; lastName: string }[]): Tr
   return names.map((name, index) => withHints({ id: index + 1, firstName: name.firstName, lastName: name.lastName }));
 }
 
-async function loadSwimmers(names: { firstName: string; lastName: string }[]): Promise<TrackedSwimmer[]> {
+/** One client for the whole run. */
+let client: import("@prisma/client").PrismaClient | null = null;
+async function database() {
+  if (client) return client;
   const { readDatabaseUrlFromEnv } = await import("../database-url");
   const databaseUrl = readDatabaseUrlFromEnv();
   if (!databaseUrl.ok) throw new Error(databaseUrl.message);
   const { PrismaClient } = await import("@prisma/client");
-  const prisma = new PrismaClient();
-  try {
-    const rows = await prisma.swimmer.findMany({ orderBy: { id: "asc" } });
-    const tracked = rows.map((row) => withHints({ id: row.id, firstName: row.firstName, lastName: row.lastName }));
-    if (!names.length) return tracked;
-    const wanted = new Set(names.map((name) => `${name.firstName.toLowerCase()}|${name.lastName.toLowerCase()}`));
-    return tracked.filter((swimmer) => wanted.has(`${swimmer.firstName.toLowerCase()}|${swimmer.lastName.toLowerCase()}`));
-  } finally {
-    await prisma.$disconnect();
-  }
+  client = new PrismaClient();
+  return client;
+}
+
+async function loadSwimmers(names: { firstName: string; lastName: string }[]): Promise<RosterRow[]> {
+  const tracked = (await loadRoster(await database())).map((row) => ({ ...row, swimmer: withHints(row.swimmer) }));
+  if (!names.length) return tracked;
+  const wanted = new Set(names.map((name) => `${name.firstName.toLowerCase()}|${name.lastName.toLowerCase()}`));
+  return tracked.filter(({ swimmer }) => wanted.has(`${swimmer.firstName.toLowerCase()}|${swimmer.lastName.toLowerCase()}`));
 }
 
 async function storedTimes(swimmerId: number): Promise<StoredTime[]> {
-  const { PrismaClient } = await import("@prisma/client");
-  const prisma = new PrismaClient();
-  try {
-    const rows = await prisma.swimTime.findMany({
-      where: { swimmerId },
-      select: {
-        id: true,
-        eventName: true,
-        timeInSeconds: true,
-        date: true,
-        meetName: true,
-        course: true,
-        _count: { select: { splits: true } },
-      },
-    });
-    return rows.map((row) => ({
-      id: row.id,
-      eventName: row.eventName,
-      timeInSeconds: row.timeInSeconds,
-      date: row.date.toISOString(),
-      meetName: row.meetName,
-      course: row.course,
-      splitCount: row._count.splits,
-    }));
-  } finally {
-    await prisma.$disconnect();
-  }
+  const prisma = await database();
+  const rows = await prisma.swimTime.findMany({
+    where: { swimmerId },
+    select: {
+      id: true,
+      eventName: true,
+      timeInSeconds: true,
+      date: true,
+      meetName: true,
+      course: true,
+      _count: { select: { splits: true } },
+    },
+  });
+  return rows.map((row) => ({
+    id: row.id,
+    eventName: row.eventName,
+    timeInSeconds: row.timeInSeconds,
+    date: row.date.toISOString(),
+    meetName: row.meetName,
+    course: row.course,
+    splitCount: row._count.splits,
+  }));
 }
 
 /** Returns the ids of the swims it added. */
 async function applyPlans(swimmerId: number, plans: ReturnType<typeof planSwims>): Promise<number[]> {
   const added: number[] = [];
-  const { PrismaClient } = await import("@prisma/client");
-  const prisma = new PrismaClient();
-  try {
-    for (const plan of plans) {
-      const swim = plan.swim;
-      const splits = swim.splits.map((split) => ({
-        distance: split.distance,
-        splitTime: split.splitTime,
-        cumulativeSplitTime: split.cumulativeSplitTime,
-      }));
-      try {
-        if (plan.insert) {
-          const created = await prisma.swimTime.create({
-            data: {
-              swimmerId,
-              eventName: swim.eventName,
-              timeInSeconds: swim.timeInSeconds,
-              date: noonUtc(swim.date),
-              meetName: swim.meetName,
-              course: swim.course,
-            },
-          });
-          added.push(created.id);
-          if (splits.length) {
-            await prisma.swimSplit.createMany({ data: splits.map((split) => ({ ...split, swimTimeId: created.id })) });
-          }
-          continue;
+  const prisma = await database();
+  for (const plan of plans) {
+    const swim = plan.swim;
+    const splits = swim.splits.map((split) => ({
+      distance: split.distance,
+      splitTime: split.splitTime,
+      cumulativeSplitTime: split.cumulativeSplitTime,
+    }));
+    try {
+      if (plan.insert) {
+        const created = await prisma.swimTime.create({
+          data: {
+            swimmerId,
+            eventName: swim.eventName,
+            timeInSeconds: swim.timeInSeconds,
+            date: noonUtc(swim.date),
+            meetName: swim.meetName,
+            course: swim.course,
+          },
+        });
+        added.push(created.id);
+        if (splits.length) {
+          await prisma.swimSplit.createMany({ data: splits.map((split) => ({ ...split, swimTimeId: created.id })) });
         }
-        if (plan.existingId == null) continue;
-        if (plan.updateMeet) {
-          await prisma.swimTime.update({
-            where: { id: plan.existingId },
-            data: { meetName: swim.meetName },
-          });
-        }
-        if (plan.backfillSplits) {
-          await prisma.swimSplit.createMany({ data: splits.map((split) => ({ ...split, swimTimeId: plan.existingId! })) });
-        }
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        console.error(`  Could not write ${swim.eventName} on ${swim.date}: ${message}`);
+        continue;
       }
+      if (plan.existingId == null) continue;
+      if (plan.updateMeet) {
+        await prisma.swimTime.update({
+          where: { id: plan.existingId },
+          data: { meetName: swim.meetName },
+        });
+      }
+      if (plan.backfillSplits) {
+        await prisma.swimSplit.createMany({ data: splits.map((split) => ({ ...split, swimTimeId: plan.existingId! })) });
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.error(`  Could not write ${swim.eventName} on ${swim.date}: ${message}`);
     }
-  } finally {
-    await prisma.$disconnect();
   }
   return added;
 }
@@ -208,9 +193,8 @@ async function applyPlans(swimmerId: number, plans: ReturnType<typeof planSwims>
  */
 async function queueNewBests(added: Map<number, number[]>): Promise<void> {
   if (![...added.values()].some((ids) => ids.length)) return;
-  const { PrismaClient } = await import("@prisma/client");
   const { queuePbRecaps } = await import("../../src/lib/pb/queue");
-  const prisma = new PrismaClient();
+  const prisma = await database();
   try {
     let queued = 0;
     for (const [swimmerId, ids] of added) queued += await queuePbRecaps(prisma, swimmerId, ids);
@@ -218,19 +202,20 @@ async function queueNewBests(added: Map<number, number[]>): Promise<void> {
   } catch (error) {
     const missing = (error as { code?: unknown } | null)?.code === "P2021";
     console.warn(missing ? "\nPB emails skipped: run Apply database updates first." : `\nPB emails skipped: ${error instanceof Error ? error.message : error}`);
-  } finally {
-    await prisma.$disconnect();
   }
 }
+
+/** The run log can be public, so it never prints a full name. */
+const logName = (swimmer: TrackedSwimmer) => safeDisplayName(swimmer.firstName, swimmer.lastName);
 
 function swimmerRuns(swims: LscSwim[], roster: TrackedSwimmer[]): SwimmerRun[] {
   const byName = new Map<string, SwimmerRun>();
   for (const swimmer of roster) {
-    byName.set(`${swimmer.firstName} ${swimmer.lastName}`, { name: `${swimmer.firstName} ${swimmer.lastName}`, meets: [] });
+    byName.set(`${swimmer.firstName} ${swimmer.lastName}`, { name: logName(swimmer), meets: [] });
   }
   for (const swim of collapseRounds(swims)) {
     const name = `${swim.swimmer.firstName} ${swim.swimmer.lastName}`;
-    const run = byName.get(name) ?? { name, meets: [] };
+    const run = byName.get(name) ?? { name: logName(swim.swimmer), meets: [] };
     const meet = run.meets.find((item) => item.meetName === swim.meetName && item.date === swim.date);
     if (meet) {
       meet.times += 1;
@@ -280,6 +265,7 @@ async function finish(
     label,
     meetsDiscovered: collected.meetsDiscovered,
     meetsWithFiles: collected.meetsWithFiles,
+    filesSkipped: collected.filesSkipped,
     meetsMatched: matchedMeets.size,
     timesFound: collapsed.length,
     splitRows: collapsed.reduce((total, swim) => total + swim.splits.length, 0),
@@ -293,6 +279,41 @@ async function finish(
   };
 }
 
+/** Split swims into the swimmer's own, ones to ask the family about, and someone else's. */
+export function sortSwims(swims: LscSwim[], learned = new Map<number, string>()): { ours: LscSwim[]; ask: LscSwim[]; other: number } {
+  const bySwimmer = new Map<number, LscSwim[]>();
+  for (const swim of swims) bySwimmer.set(swim.swimmer.id, [...(bySwimmer.get(swim.swimmer.id) ?? []), swim]);
+  const ours: LscSwim[] = [];
+  const ask: LscSwim[] = [];
+  let other = 0;
+  for (const [id, list] of bySwimmer) {
+    const judged = list.map((swim) => ({ swim, verdict: identify(swim.swimmer, swim) }));
+    const mine = judged.filter((j) => j.verdict === "ours").map((j) => j.swim);
+    ask.push(...judged.filter((j) => j.verdict === "ask").map((j) => j.swim));
+    other += judged.filter((j) => j.verdict === "no").length;
+    if (list[0]!.swimmer.clubs?.length) {
+      ours.push(...mine);
+      continue;
+    }
+    const { club, mixed } = learnClub(mine);
+    if (mixed) ask.push(...mine);
+    else {
+      ours.push(...mine);
+      if (club) learned.set(id, club);
+    }
+  }
+  return { ours, ask, other };
+}
+
+function heldSummary(swims: LscSwim[]): string {
+  const counts = new Map<string, number>();
+  for (const swim of swims) {
+    const key = `${logName(swim.swimmer)} for ${swim.team || "no team"}`;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return [...counts].map(([key, n]) => `${key} (${n})`).join(", ");
+}
+
 function fatalRun(id: string, label: string, error: unknown): SourceRun {
   const message = error instanceof Error ? error.message : String(error);
   return {
@@ -300,6 +321,7 @@ function fatalRun(id: string, label: string, error: unknown): SourceRun {
     label,
     meetsDiscovered: 0,
     meetsWithFiles: 0,
+    filesSkipped: 0,
     meetsMatched: 0,
     timesFound: 0,
     splitRows: 0,
@@ -317,7 +339,8 @@ function printRun(run: SourceRun, dryRun: boolean): void {
   console.log(`\n=== ${run.label} ===`);
   if (run.fatal) console.log("status: FAILED");
   console.log(`meets discovered: ${run.meetsDiscovered}`);
-  console.log(`meets with files: ${run.meetsWithFiles}`);
+  console.log(`files read: ${run.meetsWithFiles}`);
+  console.log(`files already read: ${run.filesSkipped}`);
   console.log(`meets matched: ${run.meetsMatched}`);
   console.log(`times found: ${run.timesFound}`);
   console.log(`split rows: ${run.splitRows}`);
@@ -353,10 +376,19 @@ const HELP = `LaneReel LSC results sync
                               [--since YYYY-MM-DD] [--until YYYY-MM-DD]
                               [--source pacific|north-texas|all]
 
---dry-run parses the live public sites and prints the summary without a database.
+--dry-run writes nothing. With --swimmers it needs no database; without, it uses the roster.
 `;
 
 export async function runLscSync(argv: string[]): Promise<number> {
+  try {
+    return await run(argv);
+  } finally {
+    await client?.$disconnect();
+    client = null;
+  }
+}
+
+async function run(argv: string[]): Promise<number> {
   let args: Args;
   try {
     args = parseArgs(argv);
@@ -374,23 +406,28 @@ export async function runLscSync(argv: string[]): Promise<number> {
   console.log(`Range: ${args.since} through ${args.until}`);
   console.log(`Source: ${args.source}`);
 
-  let swimmers: TrackedSwimmer[];
+  const startedAt = new Date();
+  // A dry run for typed names needs no database.
+  const offline = args.dryRun && args.names.length > 0;
+  let roster: RosterRow[];
   try {
-    swimmers = args.dryRun ? swimmersFromNames(args.names) : await loadSwimmers(args.names);
+    roster = offline ? swimmersFromNames(args.names).map((swimmer) => ({ swimmer, readAll: true })) : await loadSwimmers(args.names);
   } catch (error) {
     console.error(error instanceof Error ? error.message : error);
     return 1;
   }
+  const swimmers = roster.map((row) => row.swimmer);
   if (!swimmers.length) {
-    console.error(args.dryRun ? 'Name at least one swimmer with --swimmers "First Last".' : "No tracked swimmers to sync.");
+    console.error("No tracked swimmers to sync.");
     return 1;
   }
-  console.log(`Swimmers: ${swimmers.map((swimmer) => `${swimmer.firstName} ${swimmer.lastName}`).join(", ")}`);
+  console.log(`Swimmers: ${swimmers.map(logName).join(", ")}`);
 
   const options: CollectOptions = {
     swimmers,
     since: args.since,
     until: args.until,
+    readersOf: offline ? undefined : readersFor(roster, await filesRead(await database())),
     log: (line) => console.log(line),
   };
   const runs: SourceRun[] = [];
@@ -399,22 +436,53 @@ export async function runLscSync(argv: string[]): Promise<number> {
   if (args.source !== "north-texas") jobs.push({ id: "pacific", label: "Pacific Swimming", collect: () => collectPacific(options) });
   if (args.source !== "pacific") jobs.push({ id: "north-texas", label: "North Texas Swimming", collect: () => collectNorthTexas(options) });
 
+  // Files are only marked as read when everyone was looked for in them.
+  const wholeRoster = !args.names.length;
+  const found: { job: (typeof jobs)[number]; collected: Collected }[] = [];
   for (const job of jobs) {
     try {
       const collected = await job.collect();
-      if (collected.meetsWithFiles === 0 && collected.errors.length > 0 && collected.swims.length === 0) {
+      if (collected.meetsWithFiles === 0 && collected.errors.length > 0) {
         runs.push({ ...fatalRun(job.id, job.label, "every result file failed"), errors: collected.errors, meetsDiscovered: collected.meetsDiscovered });
         continue;
       }
-      runs.push(await finish(job.id, job.label, collected, swimmers, args.dryRun, added));
+      found.push({ job, collected });
     } catch (error) {
       console.error(`${job.label} failed: ${error instanceof Error ? error.message : error}`);
       runs.push(fatalRun(job.id, job.label, error));
     }
   }
 
+  // Sort out whose swims these are across every site at once: a second team
+  // under the same name can turn up in another region.
+  const learned = new Map<number, string>();
+  const sorted = sortSwims(found.flatMap(({ collected }) => collected.swims), learned);
+  const keep = new Set(sorted.ours);
+  for (const { job, collected } of found) {
+    const ours = { ...collected, swims: collected.swims.filter((swim) => keep.has(swim)) };
+    runs.push(await finish(job.id, job.label, ours, swimmers, args.dryRun, added));
+  }
+  // Nothing to ask about a swim that's already on the profile.
+  const saved = new Map<number, StoredTime[]>();
+  if (!offline) for (const id of new Set(sorted.ask.map((swim) => swim.swimmer.id))) saved.set(id, await storedTimes(id));
+  sorted.ask = sorted.ask.filter((swim) => !saved.get(swim.swimmer.id)?.some((stored) => sameTimeSwim(stored, swim)));
+  if (sorted.ask.length) console.log(`\nheld for the family to check: ${heldSummary(sorted.ask)}`);
+  if (sorted.other) console.log(`\nsomeone else with the same name: ${sorted.other} swims left out`);
+
   for (const run of runs) printRun(run, args.dryRun);
-  if (!args.dryRun) await queueNewBests(added);
+  if (!args.dryRun) {
+    const db = await database();
+    const held = await holdMatches(db, sorted.ask);
+    if (sorted.ask.length && !held) console.warn("Held swims were not saved: run Apply database updates first.");
+    if (wholeRoster) {
+      for (const { job, collected } of found) await rememberFiles(db, job.id, collected);
+      if (found.length === jobs.length && args.source === "all") await finishSwimmers(db, roster, learned, startedAt);
+      for (const run of runs) {
+        await recordRun(db, { source: run.id, ok: !run.fatal, filesRead: run.meetsWithFiles, added: run.inserted });
+      }
+    }
+    await queueNewBests(added);
+  }
   const fatal = runs.filter((run) => run.fatal);
   if (fatal.length) {
     console.error(`\nSync failed: ${fatal.map((run) => run.label).join(", ")}.`);

@@ -2,14 +2,18 @@ name: Sync Swim Times
 
 on:
   schedule:
-    # Every Sunday at 8 PM Eastern (Monday 00:00 UTC)
-    - cron: '0 0 * * 1'
-  workflow_dispatch: # Allow manual trigger
+    # Monday and Thursday mornings, Pacific time. Meets are mostly on weekends
+    # and results are posted over the next few days. New PB emails go out at 16:00 UTC.
+    - cron: '37 13 * * 1,4'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Look, but write nothing
+        type: boolean
+        default: false
 
 # Pulls new meet results from public LSC sites (Pacific Swimming Hy-Tek zips
-# and North Texas Swimming result PDFs). The old USA Swimming Data Hub
-# scraper is `npm run sync:usas` and is not run here: that site now requires
-# a login, and this job does not install Playwright.
+# and North Texas Swimming result PDFs). Files already read are skipped.
 
 jobs:
   sync:
@@ -44,7 +48,7 @@ jobs:
         run: npx prisma generate
 
       - name: Run sync
-        run: npm run sync
+        run: npm run sync -- ${{ inputs.dry_run && '--dry-run' || '' }}
 
       - name: Report failure
         if: failure()

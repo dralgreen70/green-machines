@@ -9,6 +9,7 @@
  */
 
 import { normalizeName } from "../../src/lib/uploads/plan";
+import { ageOn } from "../../src/lib/standards";
 import type { TrackedSwimmer } from "./types";
 
 /**
@@ -63,14 +64,62 @@ export function teamMatches(team: string, clubs: string[]): boolean {
   if (!compact) return false;
   return clubs.some((club) => {
     const wanted = club.toLowerCase().replace(/[^a-z0-9]/g, "");
-    return Boolean(wanted) && (code === wanted || compact.includes(wanted));
+    // "race" is RACE-NT, but not Terrace Aquatics: a short code has to match whole.
+    return Boolean(wanted) && (code === wanted || compact === wanted || (wanted.length > 5 && compact.includes(wanted)));
   });
+}
+
+/** Unattached, or no team given: says nothing about who it is. */
+export function neutralTeam(team?: string): boolean {
+  const code = (team ?? "").split("-")[0]!.toLowerCase().replace(/[^a-z0-9]/g, "");
+  return !code || ["un", "una", "unat", "unatt", "unattached"].includes(code);
+}
+
+function onClub(athlete: { team?: string; teamName?: string }, clubs: string[]): boolean {
+  return teamMatches(athlete.team ?? "", clubs) || teamMatches(athlete.teamName ?? "", clubs);
+}
+
+export type Verdict = "ours" | "ask" | "no";
+
+/**
+ * Is a result under this swimmer's name really theirs? A name alone isn't
+ * proof, so the team and age decide when they're known:
+ * two or more years off is someone else; a known team that isn't theirs, or
+ * an age one year off with no team to back it up, is a question for the family.
+ */
+export function identify(
+  swimmer: TrackedSwimmer,
+  result: { team?: string; teamName?: string; age?: number; date: string }
+): Verdict {
+  const clubs = swimmer.clubs ?? [];
+  const known = clubs.length > 0 && !neutralTeam(result.team);
+  const sameClub = known && onClub(result, clubs);
+  let off = 0;
+  if (swimmer.birth && result.age) {
+    const age = ageOn(swimmer.birth, result.date);
+    // Only the birth month is known, so either age is right during it.
+    const inMonth = Number(result.date.slice(5, 7)) === swimmer.birth.month;
+    off = Math.min(Math.abs(result.age - age), inMonth ? Math.abs(result.age - (age - 1)) : Infinity);
+  }
+  if (off >= 2) return "no";
+  if (known && !sameClub) return "ask";
+  return off === 1 && !sameClub ? "ask" : "ours";
+}
+
+/**
+ * For swimmers whose team nobody has told us: if every result under the name
+ * is from one team, that's their team. More than one and we can't tell who's who.
+ */
+export function learnClub(results: Array<{ team?: string }>): { club: string | null; mixed: boolean } {
+  const teams = new Set(results.filter((r) => !neutralTeam(r.team)).map((r) => r.team!.split("-")[0]!.toUpperCase()));
+  return { club: teams.size === 1 ? [...teams][0]! : null, mixed: teams.size > 1 };
 }
 
 export interface AthleteName {
   firstName: string;
   lastName: string;
   team?: string;
+  teamName?: string;
 }
 
 /**
@@ -90,7 +139,7 @@ export function matchSwimmer(roster: TrackedSwimmer[], athlete: AthleteName): Tr
 
   if (candidates.length === 1) {
     const only = candidates[0]!;
-    if (only.score === 1 && team && only.swimmer.clubs?.length && !teamMatches(team, only.swimmer.clubs)) {
+    if (only.score === 1 && team && only.swimmer.clubs?.length && !neutralTeam(team) && !onClub(athlete, only.swimmer.clubs)) {
       return null;
     }
     return only.swimmer;
@@ -99,7 +148,7 @@ export function matchSwimmer(roster: TrackedSwimmer[], athlete: AthleteName): Tr
   const best = Math.max(...candidates.map((candidate) => candidate.score));
   const tied = candidates.filter((candidate) => candidate.score === best);
   if (team) {
-    const byClub = tied.filter((candidate) => candidate.swimmer.clubs?.length && teamMatches(team, candidate.swimmer.clubs));
+    const byClub = tied.filter((candidate) => candidate.swimmer.clubs?.length && onClub(athlete, candidate.swimmer.clubs));
     if (byClub.length === 1) return byClub[0]!.swimmer;
     if (byClub.length > 1) return null;
   }

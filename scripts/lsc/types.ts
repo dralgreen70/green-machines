@@ -18,9 +18,12 @@ export interface TrackedSwimmer {
   aliases?: string[];
   /**
    * Club codes or names ("RACE", "Thunder Coast"). Used to reject an alias
-   * match from another team, and to break a tie. Not a schema field.
+   * match from another team, to break a tie, and to hold results that may be
+   * another swimmer's.
    */
   clubs?: string[];
+  /** Birth month, when the family gave it. Checked against the age in a results file. */
+  birth?: { month: number; year: number };
 }
 
 export interface LscSplit {
@@ -46,6 +49,9 @@ export interface LscSwim {
   round: SwimRound;
   /** Team text from the result line, when the file has one. */
   team?: string;
+  teamName?: string;
+  /** Age on the result line. */
+  age?: number;
   source: string;
 }
 
@@ -54,6 +60,7 @@ export interface SourceRun {
   label: string;
   meetsDiscovered: number;
   meetsWithFiles: number;
+  filesSkipped: number;
   meetsMatched: number;
   timesFound: number;
   splitRows: number;
@@ -73,9 +80,27 @@ export interface SwimmerRun {
 
 export interface CollectOptions {
   swimmers: TrackedSwimmer[];
+  /**
+   * Whose swims to look for in one results file. Empty skips the download.
+   * Left out, every file is read for everyone.
+   */
+  readersOf?: (key: string, meetEnd: string) => TrackedSwimmer[];
   /** YYYY-MM-DD. Meets that end before this day are not downloaded. */
   since: string;
   /** YYYY-MM-DD inclusive. Defaults to a week past today. */
   until: string;
   log?: (line: string) => void;
+}
+
+export interface Collected {
+  meetsDiscovered: number;
+  /** Files that could be read this time. */
+  meetsWithFiles: number;
+  /** Files already read on an earlier check. */
+  filesSkipped: number;
+  swims: LscSwim[];
+  errors: string[];
+  /** Keys of the files read, and of the ones that failed and need another try. */
+  read: string[];
+  failed: string[];
 }

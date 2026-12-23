@@ -182,6 +182,7 @@ interface DraftResult {
   firstName: string;
   lastName: string;
   team: string;
+  age: number;
   time: number;
   inline: number[];
   following: string[];
@@ -243,6 +244,7 @@ export function parseResultLines(lines: string[], fallbackCourse: CourseCode): D
       firstName: person.firstName,
       lastName: person.lastName,
       team: match[5]!.toUpperCase(),
+      age: Number(match[4]),
       time: tail.time,
       inline: tail.inline,
       following: [],
@@ -320,6 +322,7 @@ export function swimsFromResultLines(lines: string[], meet: PdfMeet, roster: Tra
       splits: splitsFor(draft),
       round: draft.round,
       team: draft.team,
+      age: draft.age,
       source: meet.source,
     });
   }

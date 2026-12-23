@@ -14,7 +14,7 @@ import type { ParsedSwim } from "../../src/lib/race/types";
 import { canonicalEventName } from "../../src/lib/uploads/plan";
 import { fetchBytes, fetchText, mapPool } from "./http";
 import { matchSwimmer, withHints } from "./matcher";
-import type { CollectOptions, CourseCode, LscSwim, TrackedSwimmer } from "./types";
+import type { CollectOptions, Collected, CourseCode, LscSwim, TrackedSwimmer } from "./types";
 
 const ORIGIN = "https://www.pacswim.org";
 const ZIP_CAP = 30_000_000;
@@ -176,7 +176,12 @@ export function swimsFromHyTek(text: string, filename: string, meet: PacMeet, ro
   const swims: LscSwim[] = [];
   for (const swim of report.swims) {
     if (swim.distance == null || !believable(swim.timeInSeconds, swim.distance)) continue;
-    const swimmer = matchSwimmer(hinted, { firstName: swim.firstName, lastName: swim.lastName });
+    const swimmer = matchSwimmer(hinted, {
+      firstName: swim.firstName,
+      lastName: swim.lastName,
+      team: swim.team,
+      teamName: swim.teamName,
+    });
     if (!swimmer) continue;
     const date = /^\d{4}-\d{2}-\d{2}$/.test(swim.date) ? swim.date : meet.start;
     swims.push(toLscSwim(swim, swimmer, chooseMeetName(meet.name, swim.meetName), date, meet.course));
@@ -199,15 +204,11 @@ function toLscSwim(swim: ParsedSwim, swimmer: TrackedSwimmer, meetName: string, 
       cumulativeSplitTime: split.cumulativeSplitTime,
     })),
     round: "",
+    team: swim.team,
+    teamName: swim.teamName,
+    age: swim.age,
     source: "pacific",
   };
-}
-
-export interface PacificCollect {
-  meetsDiscovered: number;
-  meetsWithFiles: number;
-  swims: LscSwim[];
-  errors: string[];
 }
 
 function yearsBetween(since: string, until: string): number[] {
@@ -222,7 +223,7 @@ function overlaps(meet: PacMeet, since: string, until: string): boolean {
   return meet.end >= since && meet.start <= until;
 }
 
-export async function collectPacific(options: CollectOptions): Promise<PacificCollect> {
+export async function collectPacific(options: CollectOptions): Promise<Collected> {
   const meets: PacMeet[] = [];
   let discoveredRows = 0;
   for (const year of yearsBetween(options.since, options.until)) {
@@ -241,25 +242,31 @@ export async function collectPacific(options: CollectOptions): Promise<PacificCo
   }
   const unique = new Map<string, PacMeet>();
   for (const meet of meets) unique.set(meet.zipUrl, meet);
-  const list = [...unique.values()];
-  options.log?.(`Pacific: ${list.length} result zips in range`);
+  const all = [...unique.values()].map((meet) => ({ meet, readers: options.readersOf?.(meet.zipUrl, meet.end) ?? options.swimmers }));
+  const list = all.filter((item) => item.readers.length);
+  options.log?.(`Pacific: ${all.length} result zips in range, ${list.length} to read`);
+  const read: string[] = [];
+  const failed: string[] = [];
   const swims: LscSwim[] = [];
   const errors: string[] = [];
   let files = 0;
   let done = 0;
-  await mapPool(list, 4, async (meet) => {
+  await mapPool(list, 4, async ({ meet, readers }) => {
     try {
       const bytes = await fetchBytes(meet.zipUrl, ZIP_CAP);
       const file = hyTekTextFromZip(bytes);
       if (!file) {
         errors.push(`${meet.start} ${meet.name}: zip had no Hy-Tek results`);
+        failed.push(meet.zipUrl);
         return;
       }
       files += 1;
-      swims.push(...swimsFromHyTek(file.text, file.name, meet, options.swimmers));
+      swims.push(...swimsFromHyTek(file.text, file.name, meet, readers));
+      read.push(meet.zipUrl);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       errors.push(`${meet.start} ${meet.name}: ${message}`);
+      failed.push(meet.zipUrl);
     } finally {
       done += 1;
       if (done % 25 === 0 || done === list.length) {
@@ -267,5 +274,5 @@ export async function collectPacific(options: CollectOptions): Promise<PacificCo
       }
     }
   });
-  return { meetsDiscovered: discoveredRows, meetsWithFiles: files, swims, errors };
+  return { meetsDiscovered: discoveredRows, meetsWithFiles: files, filesSkipped: all.length - list.length, swims, errors, read, failed };
 }

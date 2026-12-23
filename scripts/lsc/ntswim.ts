@@ -5,14 +5,12 @@
  * report (often two columns, with interval splits under each swim).
  *
  * The feed rejects a window longer than five months, so the year is read in
- * three-month chunks. A meet with no PDF yet is skipped. Lilly Green has no
- * post-January 2026 NT result as of this writing; she is still matched when
- * a future PDF names her.
+ * three-month chunks. A meet with no PDF yet is skipped.
  */
 
 import { fetchBytes, fetchText, mapPool } from "./http";
 import { swimsFromPdf } from "./pdf-results";
-import type { CollectOptions, CourseCode, LscSwim } from "./types";
+import type { CollectOptions, Collected, CourseCode, LscSwim } from "./types";
 
 const API = "https://utility.commitswimming.com";
 const SUPER_TEAM = "RdRAh8pEzeuEbkhzi";
@@ -132,14 +130,7 @@ async function pdfFieldId(): Promise<string> {
   return pdf?._id || PDF_FIELD_FALLBACK;
 }
 
-export interface NorthTexasCollect {
-  meetsDiscovered: number;
-  meetsWithFiles: number;
-  swims: LscSwim[];
-  errors: string[];
-}
-
-export async function collectNorthTexas(options: CollectOptions): Promise<NorthTexasCollect> {
+export async function collectNorthTexas(options: CollectOptions): Promise<Collected> {
   options.log?.("North Texas: fetching meet list");
   const fieldId = await pdfFieldId();
   const records: NtMeetRecord[] = [];
@@ -165,13 +156,16 @@ export async function collectNorthTexas(options: CollectOptions): Promise<NorthT
     if (meet.end < options.since || meet.start > options.until) continue;
     byId.set(meet.id, meet);
   }
-  const list = [...byId.values()];
-  options.log?.(`North Texas: ${uniqueRecords.size} meets listed, ${list.length} with PDFs in range`);
+  const all = [...byId.values()].map((meet) => ({ meet, readers: options.readersOf?.(meet.pdfUrl, meet.end) ?? options.swimmers }));
+  const list = all.filter((item) => item.readers.length);
+  options.log?.(`North Texas: ${uniqueRecords.size} meets listed, ${all.length} with PDFs in range, ${list.length} to read`);
+  const read: string[] = [];
+  const failed: string[] = [];
   const swims: LscSwim[] = [];
   const errors: string[] = [];
   let files = 0;
   let done = 0;
-  await mapPool(list, 3, async (meet) => {
+  await mapPool(list, 3, async ({ meet, readers }) => {
     try {
       const bytes = await fetchBytes(meet.pdfUrl, PDF_CAP);
       const found = await swimsFromPdf(bytes, {
@@ -180,12 +174,14 @@ export async function collectNorthTexas(options: CollectOptions): Promise<NorthT
         end: meet.end,
         course: meet.course,
         source: "north-texas",
-      }, options.swimmers);
+      }, readers);
       files += 1;
+      read.push(meet.pdfUrl);
       swims.push(...found);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       errors.push(`${meet.start} ${meet.name}: ${message}`);
+      failed.push(meet.pdfUrl);
     } finally {
       done += 1;
       if (done % 20 === 0 || done === list.length) {
@@ -193,5 +189,5 @@ export async function collectNorthTexas(options: CollectOptions): Promise<NorthT
       }
     }
   });
-  return { meetsDiscovered: uniqueRecords.size, meetsWithFiles: files, swims, errors };
+  return { meetsDiscovered: uniqueRecords.size, meetsWithFiles: files, filesSkipped: all.length - list.length, swims, errors, read, failed };
 }
