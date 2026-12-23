@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { parseMeetPdf, parseResultLines, splitsFor, swimsFromPdfLines } from "./meetPdf";
+import { linesFromItems, parseMeetPdf, parseResultLines, splitsFor, swimsFromPdfLines } from "./meetPdf";
 
 describe("results PDFs people upload", () => {
   const lines = [
@@ -28,6 +28,15 @@ describe("results PDFs people upload", () => {
     assert.equal(swims[0]!.splits[1]!.splitTime, 30.83);
     assert.deepEqual([swims[0]!.meetName, swims[0]!.date], ["Fall Open", "2026-11-14"]);
     assert.equal(warnings.length, 1);
+  });
+
+  it("tells two columns apart when a PDF stores whole phrases", () => {
+    const at = (str: string, x: number, y: number) => ({ str, x, y, width: 200 });
+    const { lines: read } = linesFromItems([
+      at("Event 1 Girls 100 Yard Freestyle", 22, 741), at("Event 2 Girls 50 Yard Backstroke", 247, 741),
+      at("1 Lane, Avery 12 BLUE 59.03", 22, 717), at("1 Lane, Avery 12 BLUE 35.10", 247, 717),
+    ]);
+    assert.deepEqual(read, ["Event 1 Girls 100 Yard Freestyle", "1 Lane, Avery 12 BLUE 59.03", "Event 2 Girls 50 Yard Backstroke", "1 Lane, Avery 12 BLUE 35.10"]);
   });
 
   it("keeps the strict reader the sync uses as it was", () => {

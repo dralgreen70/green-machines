@@ -5,6 +5,7 @@
  */
 
 import { linksIn, parseDays, plainText } from "../listing";
+import type { Session } from "../session";
 import { zipRegion, type ListedMeet } from "../zipRegion";
 
 const ORIGIN = "https://www.socalswim.org";
@@ -50,13 +51,22 @@ export function zipOnPage(html: string): string | null {
   return linksIn(html, ORIGIN).find((link) => /\/results\/SDIF\/.+\.zip$/i.test(link.href))?.href ?? null;
 }
 
+const spaced = (text: string) => text.replace(/_/g, " ");
+const findZip = async (meet: ListedMeet, session: Session) => (typeof meet.zip === "string" ? meet.zip : meet.zip(session));
+
 /** When a meet was posted twice, keep the corrected one. */
 export function latestVersions(meets: ListedMeet[]): ListedMeet[] {
   const kept = new Map<string, ListedMeet>();
   for (const meet of meets) {
     const id = sameMeet(meet);
     const known = kept.get(id);
-    if (!known || (UPDATED.test(meet.name.replace(/_/g, " ")) && !UPDATED.test(known.name.replace(/_/g, " ")))) kept.set(id, meet);
+    if (!known) {
+      kept.set(id, meet);
+      continue;
+    }
+    const [newer, older] = UPDATED.test(spaced(meet.name)) && !UPDATED.test(spaced(known.name)) ? [meet, known] : [known, meet];
+    // Some corrected postings never get a file; use the first one then.
+    kept.set(id, { ...newer, zip: async (session) => (await findZip(newer, session)) ?? findZip(older, session) });
   }
   return [...kept.values()];
 }

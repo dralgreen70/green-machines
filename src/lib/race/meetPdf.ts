@@ -42,7 +42,7 @@ export function normalizePdfText(text: string): string {
 
 /** X where the right column starts, or null for a single-column page. */
 export function columnSplit(items: PdfTextItem[]): number | null {
-  const eventXs = items.filter((item) => item.str.trim() === "Event").map((item) => item.x);
+  const eventXs = items.filter((item) => /^\(?Event(?:\s+\d+\b.*)?$/.test(item.str.trim())).map((item) => item.x);
   if (eventXs.length >= 2) {
     const left = Math.min(...eventXs);
     const right = Math.max(...eventXs);

@@ -26,7 +26,7 @@ export default function Freshness({
           <>
             Results last checked <strong className={status.late ? "text-amber-200" : "text-slate-200"}>{checkDay(status.checkedAt)}</strong>
             {status.late ? ", which is later than usual. New meets may be missing. " : ". "}
-            {status.behind.length > 0 && <>Not {status.behind.join(" or ")}. </>}
+            {status.behind.length > 0 && <>{status.behind.length > 2 ? `${status.behind.length} regions` : status.behind.join(" and ")} couldn&apos;t be checked. </>}
           </>
         )}
         {canAdd && <Link href="/upload" className="font-bold text-emerald-300 underline">Missing a meet? Add it</Link>}

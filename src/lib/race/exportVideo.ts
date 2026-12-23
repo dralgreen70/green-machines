@@ -2,8 +2,7 @@ import type { RaceModel } from "./types";
 import { DESIGN_H, DESIGN_W, drawBroadcastFrame, prepareBroadcast, type Broadcast } from "./render/broadcast";
 import { renderSoundtrack } from "./render/audio";
 import { load3D, release3D, status3D } from "./render3d";
-import { drawReelFrame, prepareReel, renderReelSoundtrack } from "./render/reel";
-import type { MeetRecap, RecapSwim, RecapSwimmer } from "@/lib/recap/recap";
+import { drawReelFrame, renderReelSoundtrack, type Reel } from "./render/reel";
 
 export interface ExportResult {
   blob: Blob;
@@ -293,14 +292,7 @@ export async function exportVerticalRace(
 }
 
 /** A meet highlight reel: title card, each swim against the old best, summary. */
-export async function exportHighlightReel(
-  swimmer: RecapSwimmer,
-  meet: MeetRecap,
-  swims: RecapSwim[],
-  onProgress: (ratio: number) => void,
-  basename = "meet-recap"
-): Promise<ExportResult> {
-  const reel = prepareReel(swimmer, meet, swims);
+export async function exportReel(reel: Reel, onProgress: (ratio: number) => void, basename = "meet-recap"): Promise<ExportResult> {
   return exportVideoJob(
     {
       total: reel.total,

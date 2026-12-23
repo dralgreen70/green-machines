@@ -33,7 +33,8 @@ export function decodeResults(bytes: Uint8Array): string {
 export function holdsResults(text: string): boolean {
   for (const line of text.split(/\r?\n/)) {
     const code = line.slice(0, 2).toUpperCase();
-    if (code === "E2" && /\d\.\d{2}/.test(line)) return true;
+    // F2 is a relay result: a relay-only meet has nothing for us, but it was read.
+    if ((code === "E2" || code === "F2") && /\d\.\d{2}/.test(line)) return true;
     // SDIF: prelim, swim-off and final times. The seed, before them, doesn't count.
     if (code === "D0" && /\d\.\d{2}/.test(`${line.slice(97, 105)} ${line.slice(106, 114)} ${line.slice(115, 123)}`)) return true;
   }

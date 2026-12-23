@@ -47,6 +47,13 @@ export interface Reel {
   name: string;
   meetName: string;
   dates: string;
+  /** Small heading on the title card, and on the summary. */
+  kicker: string;
+  whole: string;
+  /** Under the summary's total, such as "3 new cuts". */
+  extra: string;
+  /** Whose swim each one is, when there's more than one swimmer. */
+  who: Map<number, string>;
   watermark: RaceModel["watermark"];
   /** Every swim at the meet, for the summary card. */
   swims: RecapSwim[];
@@ -62,14 +69,42 @@ function raceable(swim: RecapSwim): boolean {
   return eventInfo(swim.time).distance != null && swim.time.timeInSeconds > 0;
 }
 
+/** How a reel differs from one swimmer's meet. */
+export interface ReelText {
+  kicker?: string;
+  whole?: string;
+  dates?: string;
+  extra?: string;
+}
+
 export function prepareReel(
   swimmer: RecapSwimmer,
   meet: MeetRecap,
   chosen: RecapSwim[],
+  watermark: RaceModel["watermark"] = { enabled: true, text: "LaneReel" },
+  text: ReelText = {}
+): Reel {
+  return build([{ swimmer, swims: meet.swims, chosen }], meet, watermark, text);
+}
+
+/** Several swimmers at one meet, a race each. */
+export function prepareTeamReel(
+  meet: Pick<MeetRecap, "meetName" | "startDate" | "endDate">,
+  team: Array<{ swimmer: RecapSwimmer; swims: RecapSwim[]; chosen: RecapSwim[] }>,
   watermark: RaceModel["watermark"] = { enabled: true, text: "LaneReel" }
 ): Reel {
+  return build(team, meet, watermark, {});
+}
+
+function build(
+  team: Array<{ swimmer: RecapSwimmer; swims: RecapSwim[]; chosen: RecapSwim[] }>,
+  meet: Pick<MeetRecap, "meetName" | "startDate" | "endDate">,
+  watermark: RaceModel["watermark"],
+  text: ReelText
+): Reel {
   let at = TITLE_SECONDS;
-  const segments: ReelSegment[] = chosen.filter(raceable).map((swim) => {
+  const picks = team.flatMap(({ swimmer, chosen }) => chosen.filter(raceable).map((swim) => ({ swimmer, swim })));
+  const segments: ReelSegment[] = picks.map(({ swimmer, swim }) => {
     const broadcast = prepareBroadcast(raceModelFor(swimmer, swim, watermark), 1, {
       intro: 2.1,
       outro: 3.1,
@@ -80,14 +115,23 @@ export function prepareReel(
     at = segment.end;
     return segment;
   });
+  const names = team.map(({ swimmer }) => safeDisplayName(swimmer.firstName, swimmer.lastName));
+  const swims = team.flatMap((t) => t.swims);
+  const bests = swims.filter((s) => s.isBest);
+  // Everyone gets a line before anyone gets a second one.
+  const inTurn = team.length > 1 ? team.flatMap((t) => t.swims.map((swim, i) => ({ swim, i }))).sort((a, b) => a.i - b.i).map((x) => x.swim) : swims;
   return {
-    name: safeDisplayName(swimmer.firstName, swimmer.lastName),
+    name: names.length === 1 ? names[0]! : names.length === 2 ? names.join(" & ") : `${names.length} swimmers`,
     meetName: meet.meetName,
-    dates: meetDates(meet.startDate, meet.endDate),
+    dates: text.dates ?? meetDates(meet.startDate, meet.endDate),
+    kicker: text.kicker ?? "MEET RECAP",
+    whole: text.whole ?? "THE WHOLE MEET",
+    extra: text.extra ?? "",
+    who: new Map(team.length > 1 ? team.flatMap((t, i) => t.swims.map((s) => [s.time.id, names[i]!] as [number, string])) : []),
     watermark,
-    swims: meet.swims,
-    bests: meet.bests,
-    totalDrop: meet.totalDrop,
+    swims: inTurn,
+    bests: bests.length,
+    totalDrop: Math.round(bests.reduce((sum, s) => sum + (s.drop ?? 0), 0) * 100) / 100,
     segments,
     summaryStart: at,
     total: at + SUMMARY_SECONDS,
@@ -165,7 +209,7 @@ function drawTitle(ctx: CanvasRenderingContext2D, reel: Reel, t: number): void {
   ctx.font = `800 30px ${FONT}`;
   setSpacing(ctx, 8);
   ctx.fillText(brandText(reel), DESIGN_W / 2, 430, 900);
-  ctx.fillText("MEET RECAP", DESIGN_W / 2, 480, 900);
+  ctx.fillText(reel.kicker, DESIGN_W / 2, 480, 900);
   setSpacing(ctx, 0);
 
   const nameIn = easeOut((t - 0.2) / 0.5);
@@ -251,7 +295,7 @@ function drawSummary(ctx: CanvasRenderingContext2D, reel: Reel, t: number): void
   ctx.fillStyle = "#6ee7b7";
   ctx.font = `800 30px ${FONT}`;
   setSpacing(ctx, 8);
-  ctx.fillText("THE WHOLE MEET", DESIGN_W / 2, 250);
+  ctx.fillText(reel.whole, DESIGN_W / 2, 250);
   setSpacing(ctx, 0);
   ctx.fillStyle = "#f8fafc";
   ctx.font = `900 84px ${FONT}`;
@@ -275,7 +319,8 @@ function drawSummary(ctx: CanvasRenderingContext2D, reel: Reel, t: number): void
     ctx.textAlign = "left";
     ctx.fillStyle = "#f8fafc";
     ctx.font = `800 34px ${FONT}`;
-    ctx.fillText(eventInfo(swim.time).title, x + 32, y + rowH / 2 + 4, 380);
+    const who = reel.who.get(swim.time.id);
+    ctx.fillText(`${who ? `${who}: ` : ""}${eventInfo(swim.time).title}`, x + 32, y + rowH / 2 + 4, who ? 430 : 380);
     ctx.textAlign = "right";
     ctx.font = `800 40px ${MONO}`;
     ctx.fillText(formatTime(swim.time.timeInSeconds), x + 650, y + rowH / 2 + 6);
@@ -314,7 +359,11 @@ function drawSummary(ctx: CanvasRenderingContext2D, reel: Reel, t: number): void
       reel.bests > 0
         ? `${reel.bests} NEW BEST${reel.bests === 1 ? "" : "S"} · -${reel.totalDrop.toFixed(2)}s`
         : `${reel.swims.length} SWIM${reel.swims.length === 1 ? "" : "S"} IN THE BOOKS`;
-    ctx.fillText(line, DESIGN_W / 2, y + 95, DESIGN_W - 220);
+    ctx.fillText(line, DESIGN_W / 2, y + (reel.extra ? 72 : 95), DESIGN_W - 220);
+    if (reel.extra) {
+      ctx.font = `800 36px ${FONT}`;
+      ctx.fillText(reel.extra, DESIGN_W / 2, y + 120, DESIGN_W - 220);
+    }
   }
 
   if (reel.bests > 0) drawSparkles(ctx, t);

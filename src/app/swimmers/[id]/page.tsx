@@ -11,6 +11,7 @@ import Freshness from "@/components/Freshness";
 import { loadSwimmerMeets } from "@/lib/recap/data";
 import { meetDates } from "@/lib/recap/recap";
 import { progressFor } from "@/lib/recap/profile";
+import { seasonName, seasonsIn } from "@/lib/recap/season";
 
 export const dynamic = "force-dynamic";
 
@@ -72,6 +73,14 @@ export default async function SwimmerProfile({ params }: { params: Promise<{ id:
               </p>
             ) : (
               <>
+                <div className="mt-5 flex flex-wrap gap-3">
+                  <Link href={`/swimmers/${found.swimmer.id}/cuts`} className="rounded-full bg-emerald-400 px-5 py-2.5 font-black text-emerald-950 hover:bg-emerald-300">Cut Check</Link>
+                  {seasonsIn(found.meets).slice(0, 1).map((season) => (
+                    <Link key={season} href={`/recap/${found.swimmer.id}/season/${season}`} className="rounded-full border border-slate-600 px-5 py-2.5 font-bold text-white hover:border-slate-400">
+                      {seasonName(season)} recap
+                    </Link>
+                  ))}
+                </div>
                 <ProfileView swimmerId={found.swimmer.id} events={progressFor(found.swimmer, found.meets)} />
                 <h2 className="mt-12 text-2xl font-extrabold">Meets</h2>
                 <ul className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">

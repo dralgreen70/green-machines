@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { cookies } from "next/headers";
-import { favoriteIds, hiddenSwimmers } from "@/lib/auth/profiles";
-import { getViewer, inScope, swimmerScope, type Viewer } from "@/lib/auth/viewer";
-import { loadAllSwimmerMeets } from "@/lib/recap/data";
+import { getViewer } from "@/lib/auth/viewer";
+import { myRecaps } from "@/lib/recap/mine";
+import { seasonName, seasonsIn } from "@/lib/recap/season";
+import { sharedMeets } from "@/lib/recap/together";
 import { meetDates } from "@/lib/recap/recap";
 
 export const dynamic = "force-dynamic";
@@ -14,20 +15,11 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-/** Swimmers you manage first, then your favorites. */
-async function myRecaps(viewer: Viewer) {
-  const scope = await swimmerScope(viewer);
-  const managed = await loadAllSwimmerMeets(scope);
-  if (scope === "all" || !viewer.user) return managed;
-  const [followed, hidden] = await Promise.all([favoriteIds(viewer.user.id), hiddenSwimmers()]);
-  const others = (followed ?? []).filter((id) => !inScope(scope, id) && !hidden.has(id));
-  return [...managed, ...(await loadAllSwimmerMeets(others))];
-}
-
 export default async function RecapIndex() {
   const viewer = await getViewer(await cookies());
   const signedIn = viewer.user != null || viewer.legacyAll;
   const swimmers = signedIn ? await myRecaps(viewer) : [];
+  const shared = sharedMeets(swimmers).slice(0, 6);
   return (
     <main className="min-h-screen bg-slate-950 text-slate-100">
       <section className="mx-auto max-w-5xl px-4 pb-6 pt-12">
@@ -59,11 +51,34 @@ export default async function RecapIndex() {
         </p>
       ) : (
         <div className="mx-auto max-w-5xl space-y-10 px-4 pb-16">
+          {shared.length > 0 && (
+            <section aria-labelledby="together">
+              <h2 id="together" className="mb-4 text-2xl font-extrabold">Same meet, together</h2>
+              <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {shared.map((meet) => (
+                  <li key={meet.slug}>
+                    <Link href={`/recap/together/${meet.slug}`} className="flex h-full flex-col rounded-2xl border border-slate-800 bg-slate-900/70 p-4 hover:border-emerald-400/60">
+                      <span className="text-sm text-slate-400">{meetDates(meet.startDate, meet.endDate)}</span>
+                      <span className="mt-1 line-clamp-2 font-bold">{meet.meetName}</span>
+                      <span className="mt-auto pt-3 text-sm text-slate-300">
+                        {meet.entries.length <= 3 ? meet.entries.map((e) => e.swimmer.firstName).join(", ") : `${meet.entries.length} swimmers`}
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
           {swimmers.map(({ swimmer, displayName, meets }) => (
             <section key={swimmer.id} aria-labelledby={`swimmer-${swimmer.id}`}>
               <h2 id={`swimmer-${swimmer.id}`} className="mb-4 text-2xl font-extrabold">
                 <Link href={`/swimmers/${swimmer.id}`} className="hover:text-emerald-200">{displayName}</Link>
               </h2>
+              <p className="-mt-2 mb-4 flex flex-wrap gap-4 text-sm font-bold">
+                {seasonsIn(meets).slice(0, 2).map((season) => (
+                  <Link key={season} href={`/recap/${swimmer.id}/season/${season}`} className="text-emerald-300 underline">{seasonName(season)} recap</Link>
+                ))}
+              </p>
               <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {meets.map((meet) => (
                   <li key={meet.slug}>

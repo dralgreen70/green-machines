@@ -61,6 +61,19 @@ export function standardsFor(event: CutEvent): Array<{ level: CutLevel; time: nu
   return times ? times.map((time, i) => ({ level: CUT_LEVELS[i]!, time })) : null;
 }
 
+const CODE_STROKE = Object.fromEntries(Object.entries(STROKE_CODE).map(([stroke, code]) => [code, stroke])) as Record<string, Stroke>;
+const STROKE_ORDER = ["FR", "BK", "BR", "FL", "IM"];
+
+/** Every event with standards for a group and course, in meet-program order. */
+export function eventsWithStandards(group: { table: CutTable; ageGroup: AgeGroup }, course: Course): CutEvent[] {
+  const start = `${course} ${group.ageGroup} ${group.table} `;
+  return [...rows.keys()]
+    .filter((key) => key.startsWith(start))
+    .map((key) => key.slice(start.length).split(" ") as [string, string])
+    .sort(([d1, s1], [d2, s2]) => STROKE_ORDER.indexOf(s1) - STROKE_ORDER.indexOf(s2) || Number(d1) - Number(d2))
+    .map(([distance, stroke]) => ({ ...group, course, distance: Number(distance), stroke: CODE_STROKE[stroke]! }));
+}
+
 /** Null over 18, when these standards stop. */
 export function ageGroupFor(age: number): AgeGroup | null {
   if (!Number.isFinite(age) || age < 0 || age > 18) return null;
