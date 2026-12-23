@@ -73,6 +73,17 @@ Managers can turn on time cuts for a swimmer at `/account` (girls or boys, birth
 month and year) so the right table is picked for them. That lives in `SwimmerCuts`,
 is sent only to the people who manage the swimmer, and never goes in a share link.
 
+## Splits, cuts, seasons and meet days
+
+- **Where the time went** (`src/lib/race/breakdown.ts`) compares two swims split by split on
+  profiles and recaps. Splits that don't add up to the finish are ignored.
+- **Cut Check** (`/swimmers/[id]/cuts`) shows every event's level and next cut. For people who
+  manage the swimmer it fills in the age group and previews the next one.
+- **Season recap** (`/recap/[id]/season/2026`) covers September to August. Like meet recaps it
+  opens from a link; new cuts are listed only for people who manage the swimmer.
+- **Meet day** (`/recap/together/[meet]`) puts everyone you manage or follow at one meet on a
+  page with a joint reel. It's built from your own list, so its link shows others nothing of yours.
+
 ## Email
 
 Password resets, requests to manage a swimmer, and approvals are emailed through
@@ -98,10 +109,11 @@ theirs, each with a New PB vs. Old PB race link.
 ## Keeping times current
 
 GitHub runs `npm run sync` every Monday and Thursday morning (Pacific time). It reads
-public results from [Pacific Swimming](https://www.pacswim.org/swim-meet-results) and
-[North Texas Swimming](https://www.ntswim.org/) for swimmers on the roster. Details are
-in `docs/lsc-sync.md`.
+public meet results for swimmers on the roster from the regions in `scripts/lsc/registry.ts`:
+Pacific, North Texas, Southern California, Potomac Valley, North Carolina, Ohio and
+Metropolitan (New York). Details are in `docs/lsc-sync.md`.
 
+- One region failing doesn't stop the others. It's a warning on the GitHub run and shows at `/admin`.
 - Files already read are skipped, except ones from the last two weeks, since results get
   corrected. A new swimmer, or a changed team or birth month, gets a full read of the past year.
 - A name isn't enough. A result is imported when the team and age fit what the family
@@ -113,10 +125,12 @@ in `docs/lsc-sync.md`.
 - Data isn't taken from USA Swimming's site: its terms require an API license for that.
 
 Try it on the live sites without writing anything: run **Sync Swim Times** on GitHub with
-"Look, but write nothing" ticked. For typed names, with no database:
+"Look, but write nothing" ticked, or with a number to test only each region's latest
+meets. The same from a terminal, with no database:
 
 ```bash
-npx tsx scripts/sync-lsc.ts --dry-run --swimmers "First Last"
+npx tsx scripts/sync-lsc.ts --dry-run --swimmers "First Last" --source OH,PV
+npx tsx scripts/sync-lsc.ts --probe 2
 ```
 
 ## Adding times
@@ -132,7 +146,8 @@ new one to `importTimes.test.ts` first.
 ## Parent uploads
 
 Families add a meet at `/upload` by dropping in the results file the meet
-sends out: a Hy-Tek `.zip`, `.hy3`, `.cl2`/`.sd3`, Meet Manager text, or a CSV.
+sends out: a Hy-Tek `.zip`, `.hy3`, `.cl2`/`.sd3`, a Meet Manager PDF or text, or a CSV.
+Zips are judged by what's inside, so entry and event files are turned away with a reason.
 
 - Set `UPLOAD_CODE` in Vercel and share it with families. Until it is set,
   the admin password works as the code. A browser stays signed in 30 days.
