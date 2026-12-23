@@ -13,8 +13,8 @@ export const RECHECK_DAYS = 14;
 
 export interface RosterRow {
   swimmer: TrackedSwimmer;
-  /** Read every file for this swimmer: they're new, or their team or birth month changed. */
-  readAll: boolean;
+  /** Sites with nothing left to catch up on. On the rest, read every file: the swimmer is new, or their team or birth month changed. */
+  upToDate: Set<string>;
 }
 
 function missing(error: unknown): boolean {
@@ -34,6 +34,7 @@ export async function loadRoster(db: PrismaClient): Promise<RosterRow[]> {
   const rows = await db.swimmer.findMany({ select: { id: true, firstName: true, lastName: true }, orderBy: { id: "asc" } });
   const sources = new Map((await orElse(db.swimmerSource.findMany(), [])).map((s) => [s.swimmerId, s]));
   const cuts = new Map((await orElse(db.swimmerCuts.findMany(), [])).map((c) => [c.swimmerId, c]));
+  const reads = await orElse(db.sourceRead.findMany(), []);
   return rows.map((row) => {
     const source = sources.get(row.id);
     const birth = cuts.get(row.id);
@@ -45,7 +46,7 @@ export async function loadRoster(db: PrismaClient): Promise<RosterRow[]> {
         clubs: source?.clubs ?? [],
         ...(birth && { birth: { month: birth.birthMonth, year: birth.birthYear } }),
       },
-      readAll: !source?.fullReadAt || source.fullReadAt.getTime() < changed,
+      upToDate: new Set(reads.filter((r) => r.swimmerId === row.id && r.readAt.getTime() >= changed).map((r) => r.source)),
     };
   });
 }
@@ -57,9 +58,9 @@ export async function filesRead(db: PrismaClient): Promise<Set<string> | null> {
 }
 
 /** Who to look for in a file: everyone if it's new or recent, otherwise only swimmers who need every file. */
-export function readersFor(roster: RosterRow[], done: Set<string> | null, now = new Date()) {
+export function readersFor(roster: RosterRow[], source: string, done: Set<string> | null, now = new Date()) {
   const everyone = roster.map((r) => r.swimmer);
-  const catchingUp = roster.filter((r) => r.readAll).map((r) => r.swimmer);
+  const catchingUp = roster.filter((r) => !r.upToDate.has(source)).map((r) => r.swimmer);
   const settled = new Date(now.getTime() - RECHECK_DAYS * 86_400_000).toISOString().slice(0, 10);
   return (key: string, meetEnd: string) => (done?.has(key) && meetEnd < settled ? catchingUp : everyone);
 }
@@ -91,18 +92,33 @@ export async function holdMatches(db: PrismaClient, held: LscSwim[]): Promise<bo
   );
 }
 
-/** Remember that this swimmer has had every file read, and their team if we just learned it. */
-export async function finishSwimmers(db: PrismaClient, roster: RosterRow[], learned: Map<number, string>, startedAt: Date): Promise<void> {
+/** Remember that everyone has had every file on this site read. */
+export async function finishSource(db: PrismaClient, source: string, roster: RosterRow[], startedAt: Date): Promise<void> {
   await orElse(
     (async () => {
-      for (const { swimmer, readAll } of roster) {
-        const club = learned.get(swimmer.id);
-        if (!readAll && !club) continue;
+      for (const { swimmer, upToDate } of roster) {
+        if (upToDate.has(source)) continue;
         // startedAt, so a team the family typed in during the run still triggers another full read.
+        await db.sourceRead.upsert({
+          where: { swimmerId_source: { swimmerId: swimmer.id, source } },
+          create: { swimmerId: swimmer.id, source, readAt: startedAt },
+          update: { readAt: startedAt },
+        });
+      }
+    })(),
+    undefined
+  );
+}
+
+/** Keep the teams we worked out. Their date stays old: learning a team is no reason to read everything again. */
+export async function rememberClubs(db: PrismaClient, learned: Map<number, string>, startedAt: Date): Promise<void> {
+  await orElse(
+    (async () => {
+      for (const [swimmerId, club] of learned) {
         await db.swimmerSource.upsert({
-          where: { swimmerId: swimmer.id },
-          create: { swimmerId: swimmer.id, clubs: club ? [club] : [], fullReadAt: startedAt, updatedAt: startedAt },
-          update: { fullReadAt: startedAt, ...(club && { clubs: { push: club } }) },
+          where: { swimmerId },
+          create: { swimmerId, clubs: [club], updatedAt: startedAt },
+          update: { clubs: { push: club } },
         });
       }
     })(),

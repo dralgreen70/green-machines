@@ -83,7 +83,7 @@ the admin can still make reset links by hand.
 
 ### New PB emails
 
-When the weekly sync adds a swim that beats an old best, it queues a note (`PbRecap`)
+When a results check or a parent adds a swim that beats an old best, it queues a note (`PbRecap`)
 for everyone who manages or follows that swimmer. A daily Vercel job
 (`/api/cron/pb-recaps`, in `vercel.json`) sends each person one email with all of
 theirs, each with a New PB vs. Old PB race link.
@@ -95,21 +95,28 @@ theirs, each with a New PB vs. Old PB race link.
 - People can turn them off at `/account` or with the link in the email, no sign-in needed.
 - Followers never see how far a swimmer is from a cut; only the people who manage them do.
 
-## Weekly results sync
+## Keeping times current
 
-`npm run sync` reads public 2026+ meet results for roster swimmers: Hy-Tek
-zips from [Pacific Swimming](https://www.pacswim.org/swim-meet-results) and
-result PDFs from [North Texas Swimming](https://www.ntswim.org/). Swims we
-already have are skipped, and splits are added when the new file has them
-and the stored swim does not. See `docs/lsc-sync.md`.
+GitHub runs `npm run sync` every Monday and Thursday morning (Pacific time). It reads
+public results from [Pacific Swimming](https://www.pacswim.org/swim-meet-results) and
+[North Texas Swimming](https://www.ntswim.org/) for swimmers on the roster. Details are
+in `docs/lsc-sync.md`.
 
-`npm run sync:usas` is the old USA Swimming Data Hub scraper. That search now
-requires a login, so the weekly GitHub Action does not run it.
+- Files already read are skipped, except ones from the last two weeks, since results get
+  corrected. A new swimmer, or a changed team or birth month, gets a full read of the past year.
+- A name isn't enough. A result is imported when the team and age fit what the family
+  entered at `/account`. If they don't, it's held there as "Is this Avery?". Two or more
+  years off is left out. With no team entered, the first one found is remembered.
+- Profiles show the latest swim and when results were last checked. `/admin` turns red
+  if checks stop. (GitHub switches off scheduled jobs in public repos after 60 quiet days.)
+- Any other region needs its own reader, or parents add the meet at `/upload`.
+- Data isn't taken from USA Swimming's site: its terms require an API license for that.
 
-Check a live pull without a database:
+Try it on the live sites without writing anything: run **Sync Swim Times** on GitHub with
+"Look, but write nothing" ticked. For typed names, with no database:
 
 ```bash
-npx tsx scripts/sync-lsc.ts --dry-run --swimmers "Madyson Green,Lilly Green,Sydney Steiger"
+npx tsx scripts/sync-lsc.ts --dry-run --swimmers "First Last"
 ```
 
 ## Adding times

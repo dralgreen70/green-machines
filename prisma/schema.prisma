@@ -24,6 +24,7 @@ model Swimmer {
   cuts            SwimmerCuts?
   source          SwimmerSource?
   held            HeldMatch[]
+  sourceReads     SourceRead[]
   pbRecaps        PbRecap[]
 
   @@unique([firstName, lastName])
@@ -48,10 +49,18 @@ model SwimmerSource {
   clubs      String[]  @default([])
   aliases    String[]  @default([])
   updatedAt  DateTime  @default(now())
-  /// When every posted file was last read for this swimmer. Older than
-  /// updatedAt (or empty) means the next check reads them all again.
-  fullReadAt DateTime?
   swimmer    Swimmer   @relation(fields: [swimmerId], references: [id], onDelete: Cascade)
+}
+
+/// When every file on one results site was last read for a swimmer. Missing, or
+/// older than their team or birth month, means the next check reads them all again.
+model SourceRead {
+  swimmerId Int
+  source    String
+  readAt    DateTime
+  swimmer   Swimmer  @relation(fields: [swimmerId], references: [id], onDelete: Cascade)
+
+  @@id([swimmerId, source])
 }
 
 /// Results under a swimmer's name that may be someone else's. Not imported

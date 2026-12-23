@@ -92,6 +92,16 @@ export interface CollectOptions {
   log?: (line: string) => void;
 }
 
+/** One place results are posted. A new region is a file in regions/ and a line in registry.ts. */
+export interface Region {
+  /** Stored with files and checks, so never change it. */
+  id: string;
+  /** USA Swimming's code for the LSC. */
+  lscCode: string;
+  label: string;
+  collect: (options: CollectOptions) => Promise<Collected>;
+}
+
 export interface Collected {
   meetsDiscovered: number;
   /** Files that could be read this time. */

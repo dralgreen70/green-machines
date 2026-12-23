@@ -5,7 +5,9 @@ import ProfileView from "@/components/recap/ProfileView";
 import FavoriteButton from "@/components/account/FavoriteButton";
 import ShareLink from "@/components/account/ShareLink";
 import { canOpenProfile, favoriteIds, hiddenSwimmers } from "@/lib/auth/profiles";
-import { getViewer } from "@/lib/auth/viewer";
+import { getViewer, inScope, swimmerScope } from "@/lib/auth/viewer";
+import { syncStatus } from "@/lib/sync/status";
+import Freshness from "@/components/Freshness";
 import { loadSwimmerMeets } from "@/lib/recap/data";
 import { meetDates } from "@/lib/recap/recap";
 import { progressFor } from "@/lib/recap/profile";
@@ -25,6 +27,8 @@ export default async function SwimmerProfile({ params }: { params: Promise<{ id:
   const allowed = Number.isInteger(id) && id > 0 && (await canOpenProfile(viewer, id));
   const found = allowed ? await loadSwimmerMeets(id) : null;
   const hidden = found != null && (await hiddenSwimmers()).has(id);
+  const manager = found != null && inScope(await swimmerScope(viewer), id);
+  const status = found ? await syncStatus() : null;
   const followed = found && viewer.user ? await favoriteIds(viewer.user.id) : null;
 
   return (
@@ -61,6 +65,7 @@ export default async function SwimmerProfile({ params }: { params: Promise<{ id:
                 )}
               </div>
             </div>
+            {status && <Freshness className="mt-3" latestSwim={found.meets[0]?.endDate ?? null} status={status} canAdd={manager} />}
             {found.meets.length === 0 ? (
               <p className="mt-4 text-slate-300">
                 No swims yet. <Link href="/upload" className="font-bold text-emerald-300 underline">Add a meet</Link> to start the graphs.

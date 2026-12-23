@@ -7,9 +7,16 @@ CREATE TABLE IF NOT EXISTS "SwimmerSource" (
     "clubs" TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
     "aliases" TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
     "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "fullReadAt" TIMESTAMP(3),
     CONSTRAINT "SwimmerSource_pkey" PRIMARY KEY ("swimmerId"),
     CONSTRAINT "SwimmerSource_swimmerId_fkey" FOREIGN KEY ("swimmerId") REFERENCES "Swimmer"("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS "SourceRead" (
+    "swimmerId" INTEGER NOT NULL,
+    "source" TEXT NOT NULL,
+    "readAt" TIMESTAMP(3) NOT NULL,
+    CONSTRAINT "SourceRead_pkey" PRIMARY KEY ("swimmerId", "source"),
+    CONSTRAINT "SourceRead_swimmerId_fkey" FOREIGN KEY ("swimmerId") REFERENCES "Swimmer"("id") ON DELETE CASCADE ON UPDATE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS "HeldMatch" (

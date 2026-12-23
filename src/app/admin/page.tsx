@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from "react";
 import EmailCheck from "@/components/admin/EmailCheck";
 import PbEmail from "@/components/admin/PbEmail";
+import SyncHealth from "@/components/admin/SyncHealth";
 import ResetLink from "@/components/admin/ResetLink";
 
 interface Swimmer {
@@ -373,6 +374,7 @@ function Dashboard() {
 
         <EmailCheck />
 
+        <SyncHealth />
         <PbEmail />
 
         <ResetLink />

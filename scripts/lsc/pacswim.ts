@@ -8,7 +8,7 @@
  * LSC) are not on this page and will not sync.
  */
 
-import { unzipSync } from "fflate";
+import { readZip } from "../../src/lib/race/resultsZip";
 import { parseHyTek } from "../../src/lib/race/hytek";
 import type { ParsedSwim } from "../../src/lib/race/types";
 import { canonicalEventName } from "../../src/lib/uploads/plan";
@@ -141,25 +141,10 @@ export function chooseMeetName(listing: string, fileName: string): string {
   return chosen.slice(0, 200);
 }
 
-function decodeZipText(bytes: Uint8Array): string {
-  const utf8 = new TextDecoder("utf-8", { fatal: false }).decode(bytes);
-  return utf8.includes("\uFFFD") ? new TextDecoder("windows-1252").decode(bytes) : utf8;
-}
-
-/** Prefer the largest .hy3. Fall back to .cl2/.sd3, then Meet Manager text. */
+/** The results in a zip: the largest .hy3, else .cl2/.sd3, else Meet Manager text. Null for a zip of entries. */
 export function hyTekTextFromZip(bytes: Uint8Array): { name: string; text: string } | null {
-  let entries: Record<string, Uint8Array>;
-  try {
-    entries = unzipSync(bytes);
-  } catch {
-    return null;
-  }
-  const names = Object.keys(entries).filter((name) => /\.(hy3|cl2|sd3|txt)$/i.test(name) && !name.includes("__MACOSX"));
-  const hy3 = names.filter((name) => /\.hy3$/i.test(name));
-  const pool = hy3.length ? hy3 : names.filter((name) => /\.(cl2|sd3)$/i.test(name));
-  const chosen = (pool.length ? pool : names).sort((a, b) => entries[b]!.length - entries[a]!.length)[0];
-  if (!chosen) return null;
-  return { name: chosen.split("/").pop() || chosen, text: decodeZipText(entries[chosen]!) };
+  const zip = readZip(bytes);
+  return zip.results[0] ?? zip.others.find((file) => /\.txt$/i.test(file.name)) ?? null;
 }
 
 function believable(time: number, distance: number): boolean {
@@ -170,7 +155,13 @@ function believable(time: number, distance: number): boolean {
  * Keep roster swims from one parsed Hy-Tek file. The listing name fills in
  * when the SDIF meet name is the 30-character truncation of the same title.
  */
-export function swimsFromHyTek(text: string, filename: string, meet: PacMeet, roster: TrackedSwimmer[]): LscSwim[] {
+export function swimsFromHyTek(
+  text: string,
+  filename: string,
+  meet: Omit<PacMeet, "zipUrl">,
+  roster: TrackedSwimmer[],
+  source = "pacific"
+): LscSwim[] {
   const report = parseHyTek(text, filename);
   const hinted = roster.map(withHints);
   const swims: LscSwim[] = [];
@@ -184,12 +175,12 @@ export function swimsFromHyTek(text: string, filename: string, meet: PacMeet, ro
     });
     if (!swimmer) continue;
     const date = /^\d{4}-\d{2}-\d{2}$/.test(swim.date) ? swim.date : meet.start;
-    swims.push(toLscSwim(swim, swimmer, chooseMeetName(meet.name, swim.meetName), date, meet.course));
+    swims.push(toLscSwim(swim, swimmer, chooseMeetName(meet.name, swim.meetName), date, meet.course, source));
   }
   return swims;
 }
 
-function toLscSwim(swim: ParsedSwim, swimmer: TrackedSwimmer, meetName: string, date: string, fallback: CourseCode): LscSwim {
+function toLscSwim(swim: ParsedSwim, swimmer: TrackedSwimmer, meetName: string, date: string, fallback: CourseCode, source: string): LscSwim {
   const course = swim.course || fallback;
   return {
     swimmer,
@@ -207,7 +198,7 @@ function toLscSwim(swim: ParsedSwim, swimmer: TrackedSwimmer, meetName: string, 
     team: swim.team,
     teamName: swim.teamName,
     age: swim.age,
-    source: "pacific",
+    source,
   };
 }
 

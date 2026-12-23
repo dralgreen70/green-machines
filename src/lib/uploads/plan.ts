@@ -196,12 +196,13 @@ function dayNumber(date: string): number {
  */
 export function sameSwim(
   a: { eventName: string; timeInSeconds: number; date: string },
-  b: { eventName: string; timeInSeconds: number; date: string }
+  b: { eventName: string; timeInSeconds: number; date: string },
+  days = 1
 ): boolean {
   return (
     a.eventName === b.eventName &&
     Math.abs(a.timeInSeconds - b.timeInSeconds) < 0.005 &&
-    Math.abs(dayNumber(a.date) - dayNumber(b.date)) <= 1
+    Math.abs(dayNumber(a.date) - dayNumber(b.date)) <= days
   );
 }
 
@@ -221,7 +222,8 @@ export function planUpload(swims: UploadSwim[], existing: ExistingTime[]): Plann
   for (const swim of swims) {
     if (seen.some((s) => sameSwim(s, swim))) continue;
     seen.push(swim);
-    const match = existing.find((e) => sameSwim(e, swim));
+    // A results PDF dates every swim on the meet's first day, so look across a long weekend.
+    const match = existing.find((e) => sameSwim(e, swim, 3));
     const status: PlanStatus = !match
       ? "new"
       : match.splitCount === 0 && swim.splits.length > 0

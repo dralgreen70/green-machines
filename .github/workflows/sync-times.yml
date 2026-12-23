@@ -11,14 +11,18 @@ on:
         description: Look, but write nothing
         type: boolean
         default: false
+      probe:
+        description: Only test each region's latest meets, this many (leave empty for a normal check)
+        type: string
+        default: ''
 
-# Pulls new meet results from public LSC sites (Pacific Swimming Hy-Tek zips
-# and North Texas Swimming result PDFs). Files already read are skipped.
+# Pulls new meet results from the public sites in scripts/lsc/registry.ts.
+# Files already read are skipped. One site failing doesn't stop the others.
 
 jobs:
   sync:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 60
     permissions:
       contents: read
     env:
@@ -48,7 +52,13 @@ jobs:
         run: npx prisma generate
 
       - name: Run sync
-        run: npm run sync -- ${{ inputs.dry_run && '--dry-run' || '' }}
+        env:
+          PROBE: ${{ inputs.probe }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          if [ -n "$PROBE" ]; then npm run sync -- --probe "$PROBE"
+          elif [ "$DRY_RUN" = "true" ]; then npm run sync -- --dry-run
+          else npm run sync; fi
 
       - name: Report failure
         if: failure()

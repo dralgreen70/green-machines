@@ -72,15 +72,17 @@ describe("whose results are these", () => {
 
 describe("which files to read", () => {
   const now = new Date("2026-12-22T12:00:00Z");
-  const settled = { swimmer: avery, readAll: false };
-  const fresh = { swimmer: { id: 2, firstName: "Sam", lastName: "Reed" }, readAll: true };
+  const settled = { swimmer: avery, upToDate: new Set(["ohio"]) };
+  const fresh = { swimmer: { id: 2, firstName: "Sam", lastName: "Reed" }, upToDate: new Set<string>() };
 
   it("skips old files already read, except for a swimmer who needs them all", () => {
     const done = new Set(["old", "recent"]);
-    assert.deepEqual(readersFor([settled], done, now)("old", "2026-11-15"), []);
-    assert.equal(readersFor([settled], done, now)("recent", "2026-12-20").length, 1);
-    assert.equal(readersFor([settled], done, now)("new", "2026-11-15").length, 1);
-    assert.deepEqual(readersFor([settled, fresh], done, now)("old", "2026-11-15").map((s) => s.id), [2]);
-    assert.equal(readersFor([settled], null, now)("old", "2026-11-15").length, 1);
+    assert.deepEqual(readersFor([settled], "ohio", done, now)("old", "2026-11-15"), []);
+    assert.equal(readersFor([settled], "ohio", done, now)("recent", "2026-12-20").length, 1);
+    assert.equal(readersFor([settled], "ohio", done, now)("new", "2026-11-15").length, 1);
+    assert.deepEqual(readersFor([settled, fresh], "ohio", done, now)("old", "2026-11-15").map((s) => s.id), [2]);
+    // Caught up on one site says nothing about another.
+    assert.equal(readersFor([settled], "pacific", done, now)("old", "2026-11-15").length, 1);
+    assert.equal(readersFor([settled], "ohio", null, now)("old", "2026-11-15").length, 1);
   });
 });

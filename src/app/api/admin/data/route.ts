@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { syncStatus } from "@/lib/sync/status";
 import { ADMIN_COOKIE, verifySession } from "@/lib/auth/session";
 
 export async function GET(request: NextRequest) {
@@ -25,7 +26,7 @@ export async function GET(request: NextRequest) {
           orderBy: { firstName: "asc" },
         })
       );
-    const [requests, lastTime] = await Promise.all([
+    const [requests, lastTime, sync] = await Promise.all([
       prisma.swimmerRequest.findMany({
         orderBy: { requestedAt: "desc" },
       }),
@@ -33,6 +34,7 @@ export async function GET(request: NextRequest) {
         orderBy: { date: "desc" },
         select: { date: true },
       }),
+      syncStatus(),
     ]);
 
     const pending = requests.filter((r) => r.status === "pending");
@@ -43,6 +45,7 @@ export async function GET(request: NextRequest) {
       swimmers,
       requests: { pending, synced, failed },
       lastSyncDate: lastTime?.date || null,
+      sync,
     });
   } catch (error) {
     console.error("Admin data error:", error);

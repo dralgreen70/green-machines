@@ -3,7 +3,7 @@
  * refuses a body over the caller's size cap so one huge file cannot stall the run.
  */
 
-const USER_AGENT = "LaneReel-LSC-Sync/1.0 (+https://github.com/dralgreen70/green-machines)";
+export const USER_AGENT = "LaneReel-LSC-Sync/1.0 (+https://github.com/dralgreen70/green-machines)";
 
 export class HttpError extends Error {
   constructor(

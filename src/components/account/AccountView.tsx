@@ -8,6 +8,7 @@ import CutSettings, { type CutProfile } from "./CutSettings";
 import FavoriteButton from "./FavoriteButton";
 import InviteLink from "./InviteLink";
 import InvitePanel from "./InvitePanel";
+import ResultsSettings, { HeldResults, type ResultsInfo } from "./ResultsSettings";
 import ShareLink from "./ShareLink";
 import FindSwimmers, { cardDetail, type Card } from "./FindSwimmers";
 
@@ -18,6 +19,8 @@ interface MySwimmer {
   times: number;
   managers: number;
   cuts: CutProfile | null;
+  /** Null until it's switched on. */
+  results: ResultsInfo | null;
   hidden: boolean;
 }
 
@@ -246,6 +249,21 @@ export default function AccountView() {
                   </Link>
                 </div>
               </div>
+              {s.results && (
+                <HeldResults
+                  firstName={s.firstName}
+                  held={s.results.held}
+                  busy={busy !== ""}
+                  onAnswer={(team, mine) =>
+                    void run(
+                      `held-${s.id}`,
+                      "/api/account/matches",
+                      { swimmerId: s.id, team, mine },
+                      mine ? `Thanks. ${s.firstName}'s swims for ${team} will be added at the next results check.` : "Thanks. Those swims stay out."
+                    )
+                  }
+                />
+              )}
               <div className="mt-4 border-t border-slate-800 pt-4">
                 <InvitePanel
                   swimmerId={s.id}
@@ -270,6 +288,23 @@ export default function AccountView() {
                     )
                   }
                 />
+                {s.results && (
+                  <ResultsSettings
+                    key={`results-${s.results.clubs.join()}|${s.results.aliases.join()}`}
+                    firstName={s.firstName}
+                    info={s.results}
+                    busy={busy !== ""}
+                    onSave={(next) =>
+                      void run(
+                        `results-${s.id}`,
+                        "/api/account/results",
+                        { swimmerId: s.id, ...next },
+                        `Saved. The next check goes back through the past year of results for ${s.firstName}.`,
+                        "PUT"
+                      )
+                    }
+                  />
+                )}
                 <button
                   type="button"
                   disabled={busy !== ""}

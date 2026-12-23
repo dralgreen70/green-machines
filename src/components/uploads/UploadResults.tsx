@@ -301,11 +301,11 @@ export default function UploadResults() {
                   📄
                 </span>
                 <span className="mt-3 text-lg font-extrabold">{reading ? "Reading…" : "Drop a results file"}</span>
-                <span className="mt-1 text-sm text-slate-400">Most complete · .zip .hy3 .cl2 .sd3 .txt .csv</span>
+                <span className="mt-1 text-sm text-slate-400">Most complete · .zip .hy3 .cl2 .pdf .csv</span>
                 <input
                   type="file"
                   multiple
-                  accept=".zip,.hy3,.cl2,.sd3,.txt,.csv"
+                  accept=".zip,.hy3,.cl2,.sd3,.pdf,.txt,.csv"
                   disabled={reading}
                   className="sr-only"
                   onChange={(e) => {
@@ -345,8 +345,8 @@ export default function UploadResults() {
                 </p>
                 <p>
                   <strong>Where&apos;s the file?</strong> Most meets post results on the host team&apos;s website or email
-                  them out after the meet, usually as a .zip (&quot;Hy-Tek results&quot; or &quot;SDIF&quot;). Ask your
-                  coach or the meet host if you can&apos;t find it.
+                  them out after the meet, usually as a .zip (&quot;Hy-Tek results&quot; or &quot;SDIF&quot;). A results
+                  PDF works too. Ask your coach or the meet host if you can&apos;t find either.
                 </p>
               </div>
             </details>

@@ -10,23 +10,26 @@
  * roster and writes nothing. Without --dry-run, new swims are inserted. A swim we already have
  * (sameSwim) is not inserted again; missing splits are backfilled.
  *
- * The process exits non-zero when a source cannot fetch its meet list, so a
- * broken weekly run is not reported as success.
+ * Regions are in registry.ts and fail on their own: a broken site is a warning
+ * and shows on the admin page. The process only exits non-zero when none worked.
  */
 
 import { collapseRounds, noonUtc, planSwims, sameTimeSwim, type StoredTime } from "./dedupe";
 import { safeDisplayName } from "../../src/lib/race/privacy";
 import { identify, learnClub, withHints } from "./matcher";
-import { collectNorthTexas } from "./ntswim";
-import { collectPacific } from "./pacswim";
-import { filesRead, finishSwimmers, holdMatches, loadRoster, readersFor, recordRun, rememberFiles, type RosterRow } from "./state";
-import type { CollectOptions, Collected, LscSwim, SourceRun, SwimmerRun, TrackedSwimmer } from "./types";
+import { probe } from "./probe";
+import { findRegion, REGIONS } from "./registry";
+import { filesRead, finishSource, holdMatches, loadRoster, readersFor, recordRun, rememberClubs, rememberFiles, type RosterRow } from "./state";
+import type { CollectOptions, Collected, LscSwim, Region, SourceRun, SwimmerRun, TrackedSwimmer } from "./types";
 
 interface Args {
   dryRun: boolean;
   since: string;
   until: string;
-  source: "all" | "pacific" | "north-texas";
+  /** Region ids; empty means all of them. */
+  sources: string[];
+  /** Only read this many recent meets per region and print counts. */
+  probe: number;
   names: { firstName: string; lastName: string }[];
 }
 
@@ -45,7 +48,8 @@ export function parseArgs(argv: string[], now = new Date()): Args {
     dryRun: false,
     since: defaultSince(now),
     until: defaultUntil(now),
-    source: "all",
+    sources: [],
+    probe: 0,
     names: [],
   };
   for (let index = 0; index < argv.length; index += 1) {
@@ -59,14 +63,17 @@ export function parseArgs(argv: string[], now = new Date()): Args {
       args.until = next.slice(0, 10);
       index += 1;
     } else if (flag === "--source" && next) {
-      const source = next.toLowerCase();
-      if (source === "pacific" || source === "pac" || source === "pacswim") args.source = "pacific";
-      else if (source === "north-texas" || source === "nt" || source === "ntswim") args.source = "north-texas";
-      else if (source === "all") args.source = "all";
-      else throw new Error(`Unknown --source ${next}. Use pacific, north-texas, or all.`);
+      for (const text of next.split(",").filter((part) => part.trim().toLowerCase() !== "all")) {
+        const region = findRegion(text);
+        if (!region) throw new Error(`Unknown --source ${text}. Use all, or: ${REGIONS.map((r) => r.id).join(", ")}.`);
+        args.sources.push(region.id);
+      }
       index += 1;
     } else if (flag === "--swimmers" && next) {
       args.names = parseSwimmerList(next);
+      index += 1;
+    } else if (flag === "--probe" && next) {
+      args.probe = Math.max(1, Math.min(10, Number(next) || 1));
       index += 1;
     } else if (flag === "--help" || flag === "-h") {
       throw new Error("help");
@@ -374,9 +381,10 @@ const HELP = `LaneReel LSC results sync
 
   npx tsx scripts/sync-lsc.ts [--dry-run] [--swimmers "First Last, First Last"]
                               [--since YYYY-MM-DD] [--until YYYY-MM-DD]
-                              [--source pacific|north-texas|all]
+                              [--source ohio,PV|all] [--probe 2]
 
 --dry-run writes nothing. With --swimmers it needs no database; without, it uses the roster.
+--probe reads the latest meets of each region in full and prints counts, with no names and no database.
 `;
 
 export async function runLscSync(argv: string[]): Promise<number> {
@@ -404,14 +412,16 @@ async function run(argv: string[]): Promise<number> {
 
   console.log(`\nLaneReel LSC sync${args.dryRun ? " (dry run)" : ""}`);
   console.log(`Range: ${args.since} through ${args.until}`);
-  console.log(`Source: ${args.source}`);
+  const regions = REGIONS.filter((region) => !args.sources.length || args.sources.includes(region.id));
+  console.log(`Regions: ${regions.map((region) => region.lscCode).join(", ")}`);
+  if (args.probe) return probe(args.probe, regions, args.since, args.until);
 
   const startedAt = new Date();
   // A dry run for typed names needs no database.
   const offline = args.dryRun && args.names.length > 0;
   let roster: RosterRow[];
   try {
-    roster = offline ? swimmersFromNames(args.names).map((swimmer) => ({ swimmer, readAll: true })) : await loadSwimmers(args.names);
+    roster = offline ? swimmersFromNames(args.names).map((swimmer) => ({ swimmer, upToDate: new Set<string>() })) : await loadSwimmers(args.names);
   } catch (error) {
     console.error(error instanceof Error ? error.message : error);
     return 1;
@@ -423,44 +433,44 @@ async function run(argv: string[]): Promise<number> {
   }
   console.log(`Swimmers: ${swimmers.map(logName).join(", ")}`);
 
+  const done = offline ? null : await filesRead(await database());
   const options: CollectOptions = {
     swimmers,
     since: args.since,
     until: args.until,
-    readersOf: offline ? undefined : readersFor(roster, await filesRead(await database())),
     log: (line) => console.log(line),
   };
   const runs: SourceRun[] = [];
   const added = new Map<number, number[]>();
-  const jobs: { id: string; label: string; collect: () => Promise<Collected> }[] = [];
-  if (args.source !== "north-texas") jobs.push({ id: "pacific", label: "Pacific Swimming", collect: () => collectPacific(options) });
-  if (args.source !== "pacific") jobs.push({ id: "north-texas", label: "North Texas Swimming", collect: () => collectNorthTexas(options) });
-
   // Files are only marked as read when everyone was looked for in them.
   const wholeRoster = !args.names.length;
-  const found: { job: (typeof jobs)[number]; collected: Collected }[] = [];
-  for (const job of jobs) {
-    try {
-      const collected = await job.collect();
-      if (collected.meetsWithFiles === 0 && collected.errors.length > 0) {
-        runs.push({ ...fatalRun(job.id, job.label, "every result file failed"), errors: collected.errors, meetsDiscovered: collected.meetsDiscovered });
-        continue;
+  const found: { region: Region; collected: Collected }[] = [];
+  // Each region on its own: one site being down never costs the others their update.
+  await Promise.all(
+    regions.map(async (region) => {
+      try {
+        const collected = await region.collect({ ...options, readersOf: offline ? undefined : readersFor(roster, region.id, done) });
+        if (collected.meetsWithFiles === 0 && collected.failed.length > 0) {
+          runs.push({ ...fatalRun(region.id, region.label, "every result file failed"), errors: collected.errors, meetsDiscovered: collected.meetsDiscovered });
+          return;
+        }
+        found.push({ region, collected });
+      } catch (error) {
+        console.error(`${region.label} failed: ${error instanceof Error ? error.message : error}`);
+        runs.push(fatalRun(region.id, region.label, error));
       }
-      found.push({ job, collected });
-    } catch (error) {
-      console.error(`${job.label} failed: ${error instanceof Error ? error.message : error}`);
-      runs.push(fatalRun(job.id, job.label, error));
-    }
-  }
+    })
+  );
+  found.sort((a, b) => regions.indexOf(a.region) - regions.indexOf(b.region));
 
   // Sort out whose swims these are across every site at once: a second team
   // under the same name can turn up in another region.
   const learned = new Map<number, string>();
   const sorted = sortSwims(found.flatMap(({ collected }) => collected.swims), learned);
   const keep = new Set(sorted.ours);
-  for (const { job, collected } of found) {
+  for (const { region, collected } of found) {
     const ours = { ...collected, swims: collected.swims.filter((swim) => keep.has(swim)) };
-    runs.push(await finish(job.id, job.label, ours, swimmers, args.dryRun, added));
+    runs.push(await finish(region.id, region.label, ours, swimmers, args.dryRun, added));
   }
   // Nothing to ask about a swim that's already on the profile.
   const saved = new Map<number, StoredTime[]>();
@@ -475,8 +485,11 @@ async function run(argv: string[]): Promise<number> {
     const held = await holdMatches(db, sorted.ask);
     if (sorted.ask.length && !held) console.warn("Held swims were not saved: run Apply database updates first.");
     if (wholeRoster) {
-      for (const { job, collected } of found) await rememberFiles(db, job.id, collected);
-      if (found.length === jobs.length && args.source === "all") await finishSwimmers(db, roster, learned, startedAt);
+      for (const { region, collected } of found) {
+        await rememberFiles(db, region.id, collected);
+        await finishSource(db, region.id, roster, startedAt);
+      }
+      await rememberClubs(db, learned, startedAt);
       for (const run of runs) {
         await recordRun(db, { source: run.id, ok: !run.fatal, filesRead: run.meetsWithFiles, added: run.inserted });
       }
@@ -484,8 +497,10 @@ async function run(argv: string[]): Promise<number> {
     await queueNewBests(added);
   }
   const fatal = runs.filter((run) => run.fatal);
-  if (fatal.length) {
-    console.error(`\nSync failed: ${fatal.map((run) => run.label).join(", ")}.`);
+  // Shown on the run's page on GitHub. The site's admin page shows it too.
+  for (const run of fatal) console.log(`::warning title=${run.label} was not checked::${run.errors[0]}`);
+  if (fatal.length === regions.length) {
+    console.error("\nSync failed: no region could be checked.");
     return 1;
   }
   console.log(`\nSync complete${args.dryRun ? " (dry run, nothing written)" : ""}.`);

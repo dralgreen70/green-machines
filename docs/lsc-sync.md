@@ -1,15 +1,15 @@
 # LSC results sync
 
-`npm run sync` (and `.github/workflows/sync-times.yml`) imports individual swims for roster swimmers from public LSC result files. It replaced the USA Swimming Data Hub scraper, which now redirects to a login wall. The old scraper is still `npm run sync:usas` and will not work until that login exists.
+`npm run sync` (and `.github/workflows/sync-times.yml`) imports individual swims for roster swimmers from public LSC result files. It replaced a USA Swimming Data Hub scraper, since removed: that site needs a login, and its terms require an API license to collect data.
 
 Dry-run parses the live sites and prints the summary without a database:
 
 ```bash
-npx tsx scripts/sync-lsc.ts --dry-run --swimmers "Madyson Green,Lilly Green,Sydney Steiger"
+npx tsx scripts/sync-lsc.ts --dry-run --swimmers "First Last,First Last"
 npx tsx scripts/sync-lsc.ts --since 2026-03-01 --source pacific
 ```
 
-`--since` defaults to January 1 of the current year (December 1 of the previous year in January) so a weekly run covers the season without re-reading every historical meet. The job exits non-zero if a source cannot fetch its meet list, or if every result file for a source fails.
+`--since` defaults to a year back. `SyncFile` remembers which files were read, so a normal check only downloads new files and those from the last two weeks (`scripts/lsc/state.ts`). The job exits non-zero if a source cannot fetch its meet list, or if every result file for a source fails.
 
 ## Pacific Swimming
 
@@ -28,7 +28,7 @@ The PDF is a Meet Manager report. `scripts/lsc/pdf-results.ts` places each text 
 
 ## Matching
 
-`scripts/lsc/matcher.ts` matches on last name plus first name, case-insensitive. Nicknames that are not the legal first name have to be listed (Madyson / Mady / Maddy, Lilly / Lily). An alias is rejected when the result names a team and that team is not one of the swimmer's clubs, so a different Mady Green is not imported. Clubs are hints in that file, not a database column. An exact first and last name still matches after a club change. If two roster swimmers still tie, neither is imported.
+`scripts/lsc/matcher.ts` finds candidates by last name plus first name (or another first name the family entered, in `SwimmerSource.aliases`). `identify` then decides from the team code and age on the result line whether it is `ours`, `no` (two or more years off), or `ask`. An `ask` is saved as `HeldMatch` and shown to the family at `/account`; yes adds the team and the next check reads every file again. Unattached swims count as no team. When no team is known and every result is from one team, that team is remembered; with two or more, all of them are held. If two roster swimmers tie, neither is imported. The log prints first name and last initial only.
 
 ## Dedupe
 
@@ -48,4 +48,4 @@ Missing `SwimSplit` rows are inserted when the new file has splits and the store
 - A meet that is not posted (Pacific club block parties, a North Texas meet with no PDF yet) cannot be synced. Parents can still drop the file on `/upload`.
 - PDF text that is a scan, or a layout that is not Meet Manager's place/name/age/team/time line, yields no swims for that file and is logged. Splits that do not add up to the finish are dropped; the time is kept.
 - Two rounds on different days in a Hy-Tek file can both be stored. The PDF path keeps one round per event because the file has a single meet date.
-- The USA Swimming id is not required and is not written. Matching is name, alias, and club hint only.
+- The USA Swimming id is not required and is not written. Matching is by name, team and age.

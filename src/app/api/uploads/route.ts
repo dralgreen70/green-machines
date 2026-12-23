@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { canUpload } from "@/lib/auth/session";
 import { prisma } from "@/lib/prisma";
-import { getViewer, inScope, swimmerScope } from "@/lib/auth/viewer";
+import { getViewer, inScope, isMissingTable, swimmerScope } from "@/lib/auth/viewer";
+import { queuePbRecaps } from "@/lib/pb/queue";
 import { meetsFor } from "@/lib/recap/recap";
 import { planUpload, validateUploadSwim, type UploadSwim } from "@/lib/uploads/plan";
 
@@ -100,6 +101,12 @@ export async function POST(request: NextRequest) {
         splitsAdded += 1;
       }
     }
+  });
+
+  // Tell the family about new bests, the same as when the sync finds them.
+  // The times are already saved, so a problem here is only logged.
+  await queuePbRecaps(prisma, swimmerId, created).catch((error) => {
+    if (!isMissingTable(error)) console.error("Couldn't queue PB emails", error);
   });
 
   // Point the family at the recap for the meet they just uploaded.

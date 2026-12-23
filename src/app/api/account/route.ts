@@ -9,6 +9,7 @@ import { cutProfiles } from "@/lib/auth/cuts";
 import { hashPassword } from "@/lib/auth/password";
 import { accountRoute, fail, withUserSession } from "@/lib/auth/respond";
 import { pbEmailsOn } from "@/lib/pb/preferences";
+import { resultsInfo } from "@/lib/auth/results";
 import { getViewer } from "@/lib/auth/viewer";
 import { safeDisplayName } from "@/lib/race/privacy";
 
@@ -87,6 +88,7 @@ export async function GET(request: NextRequest) {
     const [hidden, followed] = await Promise.all([hiddenSwimmers(), favoriteIds(viewer.user.id)]);
     const favorites = followed && (await swimmerCards(followed.filter((id) => mine.has(id) || !hidden.has(id))));
     const cuts = await cutProfiles([...mine]);
+    const results = await resultsInfo([...mine]);
     const claims = await openClaims(
       viewer.user.id,
       viewer.user.isAdmin,
@@ -105,6 +107,7 @@ export async function GET(request: NextRequest) {
         times: swimmer._count.times,
         managers: swimmer._count.guardians,
         cuts: cuts.get(swimmer.id) ?? null,
+        results: results?.get(swimmer.id) ?? null,
         hidden: hidden.has(swimmer.id),
       })),
       unclaimed: unclaimed.map((s) => ({ id: s.id, firstName: s.firstName, lastName: s.lastName, times: s._count.times })),

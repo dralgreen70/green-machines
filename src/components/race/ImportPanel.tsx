@@ -154,7 +154,7 @@ export default function ImportPanel({
           <input
             type="file"
             multiple
-            accept=".csv,.txt,.tsv,.hy3,.sd3,.cl2,.zip,text/csv"
+            accept=".csv,.txt,.tsv,.hy3,.sd3,.cl2,.zip,.pdf,text/csv"
             disabled={reading}
             className="sr-only"
             onChange={(e) => {
